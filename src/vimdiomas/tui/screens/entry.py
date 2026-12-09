@@ -76,9 +76,7 @@ class WordInput(TextField):
     without relaunching (Sprint 4 M6). An unconfigured language switches
     nothing; see `input_method.switch_to`.
 
-    In effect on macOS and Linux only (input_method.py no-ops elsewhere);
-    see specs/Sprint-2/features/2026-09-07-m4-macos-input-method-switching/
-    and Sprint 5 M7.
+    In effect on macOS and Linux only (input_method.py no-ops elsewhere).
 
     Switching the input source itself makes the terminal briefly lose and
     regain OS-level focus (observed with `macism`, which simulates the

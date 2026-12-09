@@ -9,5 +9,5 @@ dist/
 postponedfeatures.md
 bug-report-2026-09-29.md
 bug-report.md
-specs/Sprint-*/guidelines/backlog.md
-specs/Sprint-2/guidelines/motivation.md
+sdd/specs/Sprint-*/guidelines/backlog.md
+sdd/specs/Sprint-2/guidelines/motivation.md

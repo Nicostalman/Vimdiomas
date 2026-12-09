@@ -41,8 +41,7 @@ def test_run_reports_all_required_ok_on_this_machine():
 @on_macos
 def test_run_reports_all_ok_on_this_mac():
     # This machine has pandoc, xelatex, xeCJK, the CJK font, macism and nvim
-    # installed and verified (see specs/Sprint-4/features/
-    # M4-2026-09-13-install-groundwork/requirements.md).
+    # installed and verified.
     checks = doctor.run()
     assert all(check.ok for check in checks)
 
