@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Category, Deck, Entry, Warning
+from vimdiomas.models import Deck, Entry, Explanation, Warning
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import display_reading, is_hanzi, to_tone_mark_syllables
 from vimdiomas.store import SourceReadError, read_source
@@ -34,6 +34,12 @@ STDERR_TAIL_LINES = 10
 # last entry, which ends the paragraph and so takes a plain \vspace.
 GRAMMAR_PINYIN_GAP = "0.4em"
 GRAMMAR_ENTRY_GAP = "1.8em"
+# Space below a grammar explanation, before the entry or explanation after it.
+GRAMMAR_EXPLANATION_GAP = "1em"
+
+# The rule between a file's vocabulary and its grammar, drawn like the one
+# under the title (the template's `\hrule`, then the same 1.5em below it).
+SECTION_RULE = r"\par\vspace{1.5em}\hrule\vspace{1.5em}"
 
 # A vocabulary table's last column (translation and note) wraps inside its own
 # width, whatever the other columns leave (Sprint 8 M5). A row is an
@@ -341,19 +347,56 @@ def _render_grammar_table(
     return lines
 
 
+def _render_grammar_items(
+    items: list[Entry | Explanation], kind: LanguageKind, unsupported: list[str] | None
+) -> list[str]:
+    """A grammar category's body, in order: each run of consecutive entries
+    as one `_render_grammar_table` block, each explanation as a paragraph of
+    body text of its own."""
+    lines: list[str] = []
+    run: list[Entry] = []
+
+    def flush() -> None:
+        if run:
+            lines.extend(_render_grammar_table(run, kind, unsupported))
+            lines.append("")
+            run.clear()
+
+    for item in items:
+        if isinstance(item, Explanation):
+            flush()
+            lines.extend(_render_explanation(item))
+            lines.append("")
+        else:
+            run.append(item)
+    flush()
+    return lines
+
+
+def _render_explanation(explanation: Explanation) -> list[str]:
+    """One explanation as a raw-LaTeX paragraph: body text, not indented, and
+    a gap below it before whatever follows (`GRAMMAR_EXPLANATION_GAP`)."""
+    text = _escape(_curl_quotes(explanation.text))
+    return [
+        "```{=latex}",
+        rf"\noindent {text}\par\vspace{{{GRAMMAR_EXPLANATION_GAP}}}",
+        "```",
+    ]
+
+
 def render_markdown(
     deck: Deck,
     *,
     kind: LanguageKind,
     unsupported: list[str] | None = None,
 ) -> str:
-    """Render a Deck to intermediate markdown, choosing the layout per
-    category. A vocabulary category (and the uncategorized entries) gets
-    tone-marked pinyin in 3-column tables; a grammar category gets stacked
-    hanzi/pinyin/translation units instead. A grammar category's subtitles
-    each render as a `### ` heading below the category's own entries, with
-    their own block if they have entries; an empty subtitle is a bare
-    heading, same as an empty category.
+    """Render a Deck to intermediate markdown, in two sections. The
+    vocabulary comes first: the uncategorized entries, then each vocabulary
+    category, as tone-marked pinyin in 3-column tables. Then the grammar
+    categories, each a run of stacked hanzi/pinyin/translation units with its
+    explanations as paragraphs between them, in the order they were written.
+    When a file has both, a horizontal rule like the title's separates them
+    (`SECTION_RULE`); a file with only one has none.
 
     Headings and the title are markdown-escaped, entry text LaTeX-escaped
     (Sprint 6 M3): a heading stays markdown so its level remains pandoc's
@@ -363,29 +406,29 @@ def render_markdown(
     `kind` (Sprint 6 M5) is required, with no default. A kind with a reading
     gets the tables above; one without gets the same layouts minus the
     pinyin (M6)."""
-
-    def render_entries(entries: list[Entry], grammar: bool) -> list[str]:
-        render_group = _render_grammar_table if grammar else _render_table
-        return render_group(entries, kind, unsupported)
-
     lines = ["---", f"title: {_yaml_title(deck.title)}", "---", ""]
 
     if deck.uncategorized:
-        lines.extend(render_entries(deck.uncategorized, grammar=False))
+        lines.extend(_render_table(deck.uncategorized, kind, unsupported))
         lines.append("")
 
-    for category in deck.categories:
+    vocabulary = [category for category in deck.categories if not category.grammar]
+    grammar = [category for category in deck.categories if category.grammar]
+
+    for category in vocabulary:
         lines.append(f"## {_escape_markdown(category.name)}")
         lines.append("")
         if category.entries:
-            lines.extend(render_entries(category.entries, category.grammar))
+            lines.extend(_render_table(category.entries, kind, unsupported))
             lines.append("")
-        for subtitle in category.subtitles:
-            lines.append(f"### {_escape_markdown(subtitle.name)}")
-            lines.append("")
-            if subtitle.entries:
-                lines.extend(render_entries(subtitle.entries, category.grammar))
-                lines.append("")
+
+    if grammar and (vocabulary or deck.uncategorized):
+        lines.extend(["```{=latex}", SECTION_RULE, "```", ""])
+
+    for category in grammar:
+        lines.append(f"## {_escape_markdown(category.name)}")
+        lines.append("")
+        lines.extend(_render_grammar_items(category.entries, kind, unsupported))
 
     return "\n".join(lines)
 

@@ -1,7 +1,7 @@
 import shlex
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Category, Deck, Entry, Subtitle, Warning, split_category_heading
+from vimdiomas.models import Category, Deck, Entry, Explanation, Warning, split_category_heading
 
 
 def _split_tags_line(line: str) -> list[str] | None:
@@ -28,9 +28,11 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     hardcoding Sprint 6 M5 removed.
 
     A `## Name [grammar]` heading opens a grammar category, any other `## `
-    heading a vocabulary one. Inside a grammar category a `### ` line is a
-    `Subtitle` heading, the third level below the category and above its
-    entries; anywhere else it is an unrecognized line.
+    heading a vocabulary one. Inside a grammar category, a line that is not an
+    entry row, a note or a heading (it doesn't start with `#`) is an
+    `Explanation`: consecutive such lines are one paragraph, joined with a
+    space, and a blank line or an entry row ends it. Anywhere else the same
+    line is an unrecognized line.
 
     The warnings are the file's deviations from the format `writer.write`
     produces, and they are *reported* only where the deviation is lossy — the
@@ -44,9 +46,9 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     warnings: list[Warning] = []
 
     current_category: Category | None = None
-    current_subtitle: Subtitle | None = None
     in_tags_section = False
     last_entry: Entry | None = None
+    last_explanation: Explanation | None = None
     header_consumed = False
     tags_heading_seen = False
 
@@ -55,6 +57,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
 
         if stripped == "":
             last_entry = None
+            last_explanation = None
             continue
 
         if not header_consumed and stripped.startswith("# ") and not stripped.startswith("## "):
@@ -83,8 +86,8 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
             tags_heading_seen = True
             in_tags_section = True
             current_category = None
-            current_subtitle = None
             last_entry = None
+            last_explanation = None
             continue
 
         if stripped.startswith("## "):
@@ -100,29 +103,9 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
                 )
             current_category = Category(name=name, grammar=grammar)
             deck.categories.append(current_category)
-            current_subtitle = None
             in_tags_section = False
             last_entry = None
-            continue
-
-        if stripped.startswith("### "):
-            if in_tags_section or current_category is None or not current_category.grammar:
-                # A subtitle only exists under a grammar category; anywhere
-                # else it's dropped like any other stray line.
-                warnings.append(Warning(line_number, "unrecognized line", raw_line))
-            else:
-                name = stripped[4:].strip()
-                if any(subtitle.name == name for subtitle in current_category.subtitles):
-                    # Same as a duplicate category: creating one in Entry
-                    # selects the existing subtitle (Sprint 5 M5).
-                    warnings.append(
-                        Warning(
-                            line_number, f"subtitle '{name}' appears more than once", raw_line
-                        )
-                    )
-                current_subtitle = Subtitle(name=name)
-                current_category.subtitles.append(current_subtitle)
-            last_entry = None
+            last_explanation = None
             continue
 
         if in_tags_section:
@@ -194,16 +177,33 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
                 warnings.append(Warning(line_number, "an entry with no word", raw_line))
             entry = Entry(word=word, reading=reading, translation=translation, extra_fields=extra)
             last_entry = entry
-            if current_subtitle is not None:
-                current_subtitle.entries.append(entry)
-            elif current_category is not None:
+            last_explanation = None
+            if current_category is not None:
                 current_category.entries.append(entry)
             else:
                 deck.uncategorized.append(entry)
             continue
 
+        if (
+            current_category is not None
+            and current_category.grammar
+            and not stripped.startswith("#")
+            and "\t" not in stripped
+        ):
+            # Prose in a grammar category. A line right after another one is
+            # the same paragraph, hard-wrapped by hand; one right after an
+            # entry row starts a new paragraph.
+            if last_explanation is not None:
+                last_explanation.text += " " + stripped
+            else:
+                last_explanation = Explanation(stripped)
+                current_category.entries.append(last_explanation)
+            last_entry = None
+            continue
+
         warnings.append(Warning(line_number, "unrecognized line", raw_line))
         last_entry = None
+        last_explanation = None
 
     if not header_consumed:
         # The one structural line the writer always emits. Nothing is lost —

@@ -199,17 +199,17 @@ def _file(tree, dirname, stem):
 
 
 def test_walk_reads_each_categorys_type_from_the_file_not_its_folder(tmp_path):
-    """A `### ` line is a subtitle under a `[grammar]` category and an
+    """Prose is an explanation under a `[grammar]` category and an
     unrecognized line under any other, whatever folder the file is in."""
     grammar = tmp_path / "Grammar"
     grammar.mkdir()
     (grammar / "Same.md").write_text(
-        "# Same\n\n## Dative\n\n### After mit\n\n我\two3\tme\n", encoding="utf-8"
+        "# Same\n\n## Dative\n\nAfter mit.\n\n我\two3\tme\n", encoding="utf-8"
     )
     vocab = tmp_path / "Vocabulary"
     vocab.mkdir()
     (vocab / "Cases.md").write_text(
-        "# Cases\n\n## Food\n\n## Dative [grammar]\n\n### After mit\n\n我\two3\tme\n",
+        "# Cases\n\n## Food\n\n## Dative [grammar]\n\nAfter mit.\n\n我\two3\tme\n",
         encoding="utf-8",
     )
 
@@ -222,6 +222,16 @@ def test_walk_reads_each_categorys_type_from_the_file_not_its_folder(tmp_path):
     same = _file(tree, "Grammar", "Same")
     assert same.grammar_categories == set()
     assert [w.message for w in same.warnings] == ["unrecognized line"]
+
+
+def test_walk_lists_vocabulary_categories_before_grammar_ones(tmp_path):
+    (tmp_path / "Mixed.md").write_text(
+        "# Mixed\n\n## Use [grammar]\n\n## Food\n\n## Say [grammar]\n\n## Drink\n",
+        encoding="utf-8",
+    )
+    tree = walk(tmp_path, kind=CHARACTER_PHONETIC)
+    (mixed,) = tree.files
+    assert mixed.categories == ["Food", "Drink", "Use", "Say"]
 
 
 def test_the_real_fixture_tree_walks_without_warnings():
@@ -327,7 +337,7 @@ def _chinese_tree(root: Path) -> Path:
     (grammar / "Conjunctions.md").write_text(
         "# Conjunctions\n\n"
         "## Linking words [grammar]\n\n"
-        "### copulative conjunction\n\n"
+        "A copulative conjunction.\n\n"
         "和\the2\tand\n",
         encoding="utf-8",
     )
@@ -393,9 +403,15 @@ def test_search_content_category_name(tmp_path):
     assert [(h.kind, h.name) for h in hits] == [("category", "Saludos")]
 
 
-def test_search_content_subtitle_name(tmp_path):
+def test_search_content_explanation_is_not_a_hit(tmp_path):
     hits = _search(_chinese_tree(tmp_path), "copulative", kind=CHARACTER_PHONETIC)
-    assert [(h.kind, h.name) for h in hits] == [("subtitle", "copulative conjunction")]
+    assert hits == []
+
+
+def test_search_content_finds_an_entry_in_a_grammar_category(tmp_path):
+    root = _chinese_tree(tmp_path)
+    hits = _search(root, "and", kind=CHARACTER_PHONETIC)
+    assert [(h.kind, h.word, h.category) for h in hits] == [("entry", "和", "Linking words")]
 
 
 def test_search_content_bare_digit_finds_no_reading(tmp_path):
@@ -436,7 +452,7 @@ def test_search_content_entry_matching_two_fields_appears_once(tmp_path):
 def test_search_content_order_is_tree_order(tmp_path):
     root = _chinese_tree(tmp_path)
     hits = _search(root, "e", kind=CHARACTER_PHONETIC)
-    # Grammar/ sorts before Vocabulary/, so the subtitle's "and" entry (which
+    # Grammar/ sorts before Vocabulary/, so the grammar category's "and" entry (which
     # the query "e" matches via its pinyin "he2") must come first, followed
     # by whatever "e" matches in Vocabulary/Saludos.md.
     assert hits[0].source == root / "Grammar" / "Conjunctions.md"

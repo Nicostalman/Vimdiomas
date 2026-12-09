@@ -26,9 +26,13 @@ Create a file or directory in "Inspect tree". Add vocabulary in "Enter vocabular
 A file is split into categories, and each category is either vocabulary or grammar. You choose the type when you create the category in "Enter vocabulary".
 
 - **Vocabulary** categories print as a table: word, reading, translation.
-- **Grammar** categories print each entry with the reading over the word and the translation below it. They can also be split into subtitles.
+- **Grammar** categories hold explanations and entries, in the order you add them. An explanation prints as a paragraph; an entry prints with the reading over the word and the translation below it.
 
-One file can hold both. In the markdown, a grammar category is marked with `[grammar]` at the end of its heading. The marker doesn't appear in the PDF:
+One file can hold both. The PDF prints the vocabulary first and the grammar after it, with a horizontal line between them.
+
+In "Enter vocabulary", a grammar category has an explanation box above the word, reading and translation fields. Create adds whatever you filled in to the end of the category: the explanation, the entry, or both, explanation first. A blank line in the box starts a new paragraph.
+
+In the markdown, a grammar category is marked with `[grammar]` at the end of its heading (the marker doesn't appear in the PDF). Inside it, a line of plain text is an explanation, and a row with tabs is an entry:
 
 ```markdown
 # Unit 6
@@ -39,7 +43,7 @@ One file can hold both. In the markdown, a grammar category is marked with `[gra
 
 ## Expressing distance [grammar]
 
-### Questions
+To ask how far one place is from another, use A 离 B 远不远.
 
 你家离公园远不远？	ni3jia1li2gong1yuan2yuan3bu4yuan3？	Is your house far from the park?
 ```

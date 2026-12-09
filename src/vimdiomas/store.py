@@ -10,13 +10,15 @@ from pathlib import Path
 from typing import Literal
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Deck, Warning
+from vimdiomas.models import Deck, Explanation, Warning, ordered_categories
 from vimdiomas.parser import parse
 
 
 @dataclass
 class FileNode:
     path: Path
+    # In the order the file lays them out (`models.ordered_categories`):
+    # vocabulary first, then grammar.
     categories: list[str] = field(default_factory=list)
     # The names in `categories` that are grammar categories (`## Name
     # [grammar]`); every other one is vocabulary.
@@ -68,7 +70,7 @@ def _parse_file(path: Path, kind: LanguageKind) -> FileNode:
     deck, warnings = parse(text, path.stem, kind=kind)
     return FileNode(
         path=path,
-        categories=[category.name for category in deck.categories],
+        categories=[category.name for category in ordered_categories(deck.categories)],
         grammar_categories={category.name for category in deck.categories if category.grammar},
         has_uncategorized=bool(deck.uncategorized),
         warnings=warnings,
@@ -254,23 +256,21 @@ def pinyin_key(text: str) -> str:
     return stripped.replace("v", "u")
 
 
-HitKind = Literal["entry", "category", "subtitle"]
+HitKind = Literal["entry", "category"]
 
 
 @dataclass
 class ContentHit:
     """One line `search_content` found: an entry (its three raw fields) or
-    a category/subtitle (just its `name`). `source` is the file's absolute
-    path; `file_label` is that path relative to the tree root, without
-    `.md`. `category`/`subtitle` name the hit's ancestry as far as it has
-    one, for `requirements.md` §3.5's location string — never the hit's own
-    name when the hit *is* a category or subtitle row."""
+    a category (just its `name`). `source` is the file's absolute path;
+    `file_label` is that path relative to the tree root, without `.md`.
+    `category` names an entry's category, if it has one, for the location
+    string — never the hit's own name when the hit *is* a category row."""
 
     kind: HitKind
     source: Path
     file_label: str
     category: str | None = None
-    subtitle: str | None = None
     word: str = ""
     reading: str = ""
     translation: str = ""
@@ -328,8 +328,9 @@ def search_content(
     tagged: set[Path] | None = None,
 ) -> list[ContentHit]:
     """Every hit for `query` across `index`'s decks, in tree order
-    (`requirements.md` §3.1-§3.4): a file's categories, subtitles and
-    entries, uncategorized entries first. A blank (or whitespace-only)
+    (`requirements.md` §3.1-§3.4): a file's categories and entries,
+    uncategorized entries first. A grammar category's explanations are
+    not searched. A blank (or whitespace-only)
     query has no hits — the empty-query hint is the caller's job, not
     this function's. `tagged`, when given, limits hits to those files
     (uncompiled ones included — content mode searches sources)."""
@@ -345,7 +346,9 @@ def search_content(
             continue
         file_label = str(path.relative_to(tree_root).with_suffix(""))
 
-        def add_entry(entry, category: str | None, subtitle: str | None) -> None:
+        def add_entry(entry, category: str | None) -> None:
+            if isinstance(entry, Explanation):
+                return
             if _entry_matches(entry, folded_query, key_query):
                 hits.append(
                     ContentHit(
@@ -353,7 +356,6 @@ def search_content(
                         source=path,
                         file_label=file_label,
                         category=category,
-                        subtitle=subtitle,
                         word=entry.word,
                         reading=entry.reading,
                         translation=entry.translation,
@@ -361,7 +363,7 @@ def search_content(
                 )
 
         for entry in deck.uncategorized:
-            add_entry(entry, None, None)
+            add_entry(entry, None)
 
         for category in deck.categories:
             if folded_query in fold(category.name):
@@ -374,19 +376,6 @@ def search_content(
                     )
                 )
             for entry in category.entries:
-                add_entry(entry, category.name, None)
-            for subtitle in category.subtitles:
-                if folded_query in fold(subtitle.name):
-                    hits.append(
-                        ContentHit(
-                            kind="subtitle",
-                            source=path,
-                            file_label=file_label,
-                            category=category.name,
-                            name=subtitle.name,
-                        )
-                    )
-                for entry in subtitle.entries:
-                    add_entry(entry, category.name, subtitle.name)
+                add_entry(entry, category.name)
 
     return hits

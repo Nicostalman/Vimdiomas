@@ -64,10 +64,10 @@ def open_pdf(path: Path) -> None:
 
 def hit_fields(hit: ContentHit, kind: LanguageKind) -> list[str]:
     """The field strings `format_row` lays out for `hit` (requirements.md
-    §3.5): a category/subtitle is its bare name; an entry is its word,
+    §3.5): a category is its bare name; an entry is its word,
     reading (tone-marked, Chinese kinds only) and translation, with any
     empty one dropped."""
-    if hit.kind in ("category", "subtitle"):
+    if hit.kind == "category":
         return [hit.name]
     if kind.has_reading:
         fields = [hit.word, display_reading(hit.word, hit.reading), hit.translation]
@@ -77,21 +77,19 @@ def hit_fields(hit: ContentHit, kind: LanguageKind) -> list[str]:
 
 
 def hit_style(hit: ContentHit) -> str:
-    """The style `format_row` gives `hit`'s fields: a category or subtitle
-    name is bold, which is what sets it apart from an entry (requirements.md
+    """The style `format_row` gives `hit`'s fields: a category name is
+    bold, which is what sets it apart from an entry (requirements.md
     §3.5). An entry has none."""
-    return "bold" if hit.kind in ("category", "subtitle") else ""
+    return "bold" if hit.kind == "category" else ""
 
 
 def hit_location(hit: ContentHit) -> str:
-    """`hit`'s location string: the file, then its category and subtitle as
-    far as they apply, joined by ` › ` (requirements.md §3.5). A hit that
-    *is* a category or subtitle row never repeats its own name here."""
+    """`hit`'s location string: the file, then its category if it has one,
+    joined by ` › ` (requirements.md §3.5). A hit that *is* a category row
+    never repeats its own name here."""
     parts = [hit.file_label]
     if hit.category:
         parts.append(hit.category)
-    if hit.subtitle:
-        parts.append(hit.subtitle)
     return " › ".join(parts)
 
 

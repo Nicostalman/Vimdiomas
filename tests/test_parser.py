@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
+from vimdiomas.models import Explanation
 from vimdiomas.parser import parse
 
 FIXTURES = Path(__file__).parent / "fixtures"
@@ -73,26 +74,57 @@ def test_category_with_no_entries_parses_empty():
 # -- grammar categories ---------------------------------------------------
 
 
-def test_grammar_fixture_parses_subtitles():
+def test_grammar_fixture_parses_explanations_between_entries():
     deck, warnings = parse(_load("Grammar.md"), "Grammar", kind=CHARACTER_PHONETIC)
     assert warnings == []
 
-    conjunctions = deck.categories[0]
-    assert conjunctions.name == "Conjunctions"
-    assert conjunctions.grammar is True
-    assert [e.word for e in conjunctions.entries] == ["..."]
-
-    copulative, disjunctive = conjunctions.subtitles
-    assert copulative.name == "copulative conjunction"
-    assert [e.word for e in copulative.entries] == ["和", "也"]
-    assert copulative.entries[0].note == "also 跟 in speech"
-    assert disjunctive.name == "disjunctive conjunction"
-    assert disjunctive.entries == []
-
-    plain = deck.categories[1]
+    plain, conjunctions = deck.categories
     assert plain.name == "Plain category"
     assert plain.grammar is False
-    assert plain.subtitles == []
+    assert [e.word for e in plain.entries] == ["是"]
+
+    assert conjunctions.name == "Conjunctions"
+    assert conjunctions.grammar is True
+    items = conjunctions.entries
+    assert [type(item).__name__ for item in items] == [
+        "Entry",
+        "Explanation",
+        "Entry",
+        "Entry",
+        "Explanation",
+    ]
+    assert items[1].text == "A copulative conjunction joins two words or clauses."
+    assert [items[2].word, items[3].word] == ["和", "也"]
+    assert items[2].note == "also 跟 in speech"
+    assert items[4].text == "A disjunctive conjunction offers a choice."
+
+
+def test_consecutive_prose_lines_are_one_explanation():
+    text = "# X\n\n## Use [grammar]\n\nFirst line\n  wrapped by hand.\n\nSecond.\n"
+    deck, warnings = parse(text, "X", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    assert deck.categories[0].entries == [
+        Explanation("First line wrapped by hand."),
+        Explanation("Second."),
+    ]
+
+
+def test_prose_right_after_a_row_starts_a_new_explanation():
+    text = "# X\n\n## Use [grammar]\n\nBefore.\n你好\tni3hao3\thello\nAfter.\n"
+    deck, warnings = parse(text, "X", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    items = deck.categories[0].entries
+    assert items[0] == Explanation("Before.")
+    assert items[1].word == "你好"
+    assert items[2] == Explanation("After.")
+
+
+def test_a_note_after_a_row_in_a_grammar_category_is_still_a_note():
+    text = "# X\n\n## Use [grammar]\n\n你好\tni3hao3\thello\n    *a note*\n"
+    deck, warnings = parse(text, "X", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    (entry,) = deck.categories[0].entries
+    assert entry.note == "a note"
 
 
 def test_the_marker_makes_a_category_grammar_and_is_not_part_of_its_name():
@@ -112,34 +144,26 @@ def test_the_marker_only_counts_at_the_end_of_the_heading():
     assert [(c.name, c.grammar) for c in deck.categories] == [("[grammar] notes", False)]
 
 
-def test_subtitles_in_a_vocabulary_category_are_stray_lines():
+def test_prose_in_a_vocabulary_category_is_an_unrecognized_line():
     text = _load("Grammar.md").replace("## Conjunctions [grammar]", "## Conjunctions")
     deck, warnings = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
-    conjunctions = deck.categories[0]
-    assert conjunctions.subtitles == []
-    # Every entry that was under a subtitle stays in the category instead.
+    conjunctions = deck.categories[1]
     assert [e.word for e in conjunctions.entries] == ["...", "和", "也"]
     stray_messages = [w.message for w in warnings]
-    assert stray_messages.count("unrecognized line") == 2  # the two "### " lines
+    assert stray_messages.count("unrecognized line") == 2  # the two explanations
 
 
-def test_subtitle_before_any_category_is_a_warning():
-    deck, warnings = parse("# X\n\n### stray subtitle\n\n你好\tni3hao3\thello\n", "X", kind=CHARACTER_PHONETIC)
-    assert deck.categories == []
-    assert [e.word for e in deck.uncategorized] == ["你好"]
-    assert len(warnings) == 1
-    assert warnings[0].message == "unrecognized line"
+def test_a_heading_like_line_in_a_grammar_category_is_not_an_explanation():
+    for line in ("### Old subtitle", "#hashtag", "# Another title"):
+        deck, warnings = parse(f"# X\n\n## Use [grammar]\n\n{line}\n", "X", kind=CHARACTER_PHONETIC)
+        assert deck.categories[0].entries == []
+        assert [w.message for w in warnings] == ["unrecognized line"]
 
 
-def test_subtitle_inside_tags_section_is_a_warning():
-    text = "# X\n\n## Tags\n\n### not a tag\n\n#real\n"
-    deck, warnings = parse(text, "X", kind=CHARACTER_PHONETIC)
-    assert deck.tags == ["real"]
-    assert len(warnings) == 1
-    assert warnings[0].message == "unrecognized line"
-
-
-# -- Sprint 6 M1 · #2: a row with an empty boundary field -----------------
+def test_a_line_with_too_few_tabs_in_a_grammar_category_is_not_an_explanation():
+    deck, warnings = parse("# X\n\n## Use [grammar]\n\n你好\thello\n", "X", kind=CHARACTER_PHONETIC)
+    assert deck.categories[0].entries == []
+    assert [w.message for w in warnings] == ["unrecognized line"]
 
 
 def test_entry_with_empty_translation_parses():
@@ -283,15 +307,20 @@ def test_alphabetical_tab_indented_note_is_a_note_not_a_one_tab_row():
     assert deck.uncategorized[0].note == "a note"
 
 
-def test_alphabetical_grammar_fixture_parses_subtitles():
+def test_alphabetical_grammar_fixture_parses_explanations():
     deck, warnings = parse(
         _load("german/Grammar/Konjunktionen.md"), "Konjunktionen", kind=ALPHABETICAL
     )
     assert warnings == []
-    category = deck.categories[0]
-    assert [s.name for s in category.subtitles] == ["Kausal", "Konzessiv"]
-    assert [e.word for e in category.subtitles[0].entries][0] == "weil"
-    assert category.subtitles[0].entries[0].note == "verb goes to the end of the clause"
+    items = deck.categories[0].entries
+    explanations = [item.text for item in items if isinstance(item, Explanation)]
+    assert explanations == [
+        "Kausal: the clause gives a reason.",
+        "Konzessiv: the clause concedes a point.",
+    ]
+    weil = items[2]
+    assert weil.word == "weil"
+    assert weil.note == "verb goes to the end of the clause"
 
 
 def test_the_kind_decides_what_a_row_is():
@@ -425,13 +454,13 @@ REPORTED = [
         ["category 'Fruits' appears more than once"],
     ),
     (
-        "a duplicate subtitle name",
-        "# Food\n\n## Fruits [grammar]\n\n### Use\n\n### Use\n",
+        "a ### line in a grammar category",
+        "# Food\n\n## Fruits [grammar]\n\n### Use\n",
         CHARACTER_PHONETIC,
-        ["subtitle 'Use' appears more than once"],
+        ["unrecognized line"],
     ),
     (
-        "a subtitle outside any category",
+        "a ### line outside any category",
         "# Food\n\n### Use\n",
         CHARACTER_PHONETIC,
         ["unrecognized line"],

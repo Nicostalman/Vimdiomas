@@ -19,7 +19,7 @@ from vimdiomas.store import DirNode, FileNode
 def literal(text: str) -> Text:
     """`text` as literal content for a widget: the single route by which
     anything derived from the user's tree — a file or directory name, a
-    category or subtitle, an entry's text, file content, an error message
+    category, an entry's text, file content, an error message
     quoting any of those — reaches a Textual widget (Sprint 6 M2, #16).
 
     A `str` handed to `Static`, `Tree` or `Option` is parsed as markup, so

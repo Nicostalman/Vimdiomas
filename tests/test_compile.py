@@ -15,7 +15,7 @@ from vimdiomas.compile import (
     render_markdown,
 )
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
-from vimdiomas.models import Category, Deck, Entry, Subtitle
+from vimdiomas.models import Category, Deck, Entry, Explanation
 from vimdiomas.parser import parse
 
 
@@ -140,20 +140,19 @@ def test_pair_hanzi_pinyin_extra_hanzi_past_syllable_list_does_not_raise():
 # -- grammar categories ---------------------------------------------------
 
 
-def test_render_markdown_emits_subtitle_headings_after_category_entries():
+def test_render_markdown_interleaves_explanations_with_entries_in_order():
     deck = Deck(
         title="Grammar",
         categories=[
             Category(
                 name="Conjunctions",
                 grammar=True,
-                entries=[Entry(word="...", reading="", translation="ellipsis")],
-                subtitles=[
-                    Subtitle(
-                        name="copulative conjunction",
-                        entries=[Entry(word="和", reading="he2", translation="and")],
-                    ),
-                    Subtitle(name="disjunctive conjunction", entries=[]),
+                entries=[
+                    Explanation("Joins two words."),
+                    Entry(word="和", reading="he2", translation="and"),
+                    Entry(word="也", reading="ye3", translation="also"),
+                    Explanation("Offers a choice."),
+                    Entry(word="或者", reading="huo4zhe3", translation="or"),
                 ],
             )
         ],
@@ -161,19 +160,73 @@ def test_render_markdown_emits_subtitle_headings_after_category_entries():
 
     markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
 
-    ellipsis_index = markdown.index("ellipsis")
-    copulative_index = markdown.index("### copulative conjunction")
-    entry_index = markdown.index(r"\HanziPinyin{和}{hé}")
-    disjunctive_index = markdown.index("### disjunctive conjunction")
-    assert ellipsis_index < copulative_index < entry_index < disjunctive_index
-    # The empty subtitle is a bare heading: no block follows it.
-    assert "```" not in markdown[disjunctive_index:]
+    first = markdown.index("Joins two words.")
+    he = markdown.index(r"\HanziPinyin{和}{hé}")
+    ye = markdown.index(r"\HanziPinyin{也}{yě}")
+    second = markdown.index("Offers a choice.")
+    huo = markdown.index(r"\HanziPinyin{或}{huò}")
+    assert first < he < ye < second < huo
+    # The two consecutive entries share one block; each explanation is a
+    # block of its own.
+    assert markdown.count("```{=latex}") == 4
 
 
-def test_render_markdown_vocabulary_deck_has_no_subtitle_headings():
-    deck, _ = parse("# Food\n\n## Meat\n\n牛肉\tniu2rou4\tbeef\n", "Food", kind=CHARACTER_PHONETIC)
+def test_render_markdown_explanation_is_an_unindented_escaped_paragraph():
+    deck = Deck(
+        title="G",
+        categories=[Category(name="Use", grammar=True, entries=[Explanation('Use "A & B" 50%')])],
+    )
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    gap = compile_module.GRAMMAR_EXPLANATION_GAP
+    assert rf"\noindent Use “A \& B” 50\%\par\vspace{{{gap}}}" in markdown
+
+
+def test_render_markdown_has_no_level_three_headings():
+    text = (Path(__file__).parent / "fixtures" / "Grammar.md").read_text(encoding="utf-8")
+    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
     markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
     assert "###" not in markdown
+
+
+def test_render_markdown_puts_grammar_after_vocabulary_with_a_rule_between():
+    deck = Deck(
+        title="U6",
+        categories=[
+            Category(name="Use", grammar=True, entries=[Explanation("Say it.")]),
+            Category(name="Meat", entries=[Entry(word="肉", reading="rou4", translation="meat")]),
+        ],
+    )
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    meat = markdown.index("## Meat")
+    rule = markdown.index(compile_module.SECTION_RULE)
+    use = markdown.index("## Use")
+    assert meat < rule < use
+    assert markdown.count(compile_module.SECTION_RULE) == 1
+
+
+@pytest.mark.parametrize(
+    "deck",
+    [
+        Deck(title="V", categories=[Category(name="Meat")]),
+        Deck(title="V", uncategorized=[Entry(word="肉", reading="rou4", translation="meat")]),
+        Deck(title="G", categories=[Category(name="Use", grammar=True)]),
+        Deck(title="E"),
+    ],
+    ids=["vocabulary-only", "uncategorized-only", "grammar-only", "empty"],
+)
+def test_render_markdown_draws_no_rule_unless_the_file_has_both(deck):
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    assert compile_module.SECTION_RULE not in markdown
+
+
+def test_render_markdown_uncategorized_entries_count_as_vocabulary_for_the_rule():
+    deck = Deck(
+        title="U6",
+        uncategorized=[Entry(word="肉", reading="rou4", translation="meat")],
+        categories=[Category(name="Use", grammar=True)],
+    )
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    assert markdown.index(r"\begin{longtable}") < markdown.index(compile_module.SECTION_RULE)
 
 
 def test_render_markdown_drops_the_grammar_marker_from_the_heading():
@@ -187,8 +240,8 @@ def test_render_markdown_drops_the_grammar_marker_from_the_heading():
 
 def _conjunctions_deck():
     """Shaped like the dev's real Grammar/Conjunctions.md: a grammar
-    category, an entry with no reading, an entry with a note, and a
-    subtitle."""
+    category, an entry with no reading, an entry with a note, and an
+    explanation between entries."""
     return Deck(
         title="Grammar",
         categories=[
@@ -198,12 +251,8 @@ def _conjunctions_deck():
                 entries=[
                     Entry(word="...", reading="", translation="ellipsis"),
                     Entry(word="好啦", reading="hao3la5", translation="ok then", note="test none"),
-                ],
-                subtitles=[
-                    Subtitle(
-                        name="new cat",
-                        entries=[Entry(word="和", reading="he2", translation="and")],
-                    ),
+                    Explanation("A copulative conjunction."),
+                    Entry(word="和", reading="he2", translation="and"),
                 ],
             )
         ],
@@ -231,18 +280,20 @@ def test_render_markdown_grammar_category_note_gets_its_own_line():
 def test_render_markdown_grammar_category_block_ends_paragraph_with_entry_gap():
     """Each entries block's last entry ends the paragraph with the entry gap
     as a plain \\vspace, not a trailing \\\\[...] — that would add an empty
-    line, making the gap before the next subtitle larger than between two
+    line, making the gap before what follows larger than between two
     entries (M6, third manual pass)."""
     markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
     gap = compile_module.GRAMMAR_ENTRY_GAP
 
-    for block in markdown.split("```{=latex}")[1:]:
+    entry_blocks = [b for b in markdown.split("```{=latex}")[1:] if r"\HanziPinyin" in b]
+    assert len(entry_blocks) == 2
+    for block in entry_blocks:
         last_line = block.split("```")[0].rstrip().splitlines()[-1]
         assert last_line.endswith(rf"\par\vspace{{{gap}}}")
 
 
 def test_render_markdown_grammar_category_each_entries_block_is_noindent():
-    """A grammar entries block is one raw LaTeX paragraph (M6) — unlike
+    """A grammar entries block, like an explanation, is one raw LaTeX paragraph (M6) — unlike
     `_render_table`'s `longtable`, it's subject to \\parindent, so each
     block starts with an explicit \\noindent rather than relying on
     whatever heading (if any) precedes it."""
@@ -309,7 +360,7 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
         "## Conjunctions [grammar]\n\n"
         "...\t\tellipsis\n"
         "好啦\thao3la5\tok then\n\n"
-        "### new cat\n\n"
+        "Joins two words.\n\n"
         "和\the2\tand\n",
         encoding="utf-8",
     )
@@ -328,17 +379,18 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
     assert "啦" in text
     assert "hǎo" in text
     assert "ok then" in text
+    assert "Joins two words." in text
     assert "[grammar]" not in text
 
 
 @pytest.mark.integration
-def test_compile_all_grammar_subtitle_produces_pdf(tmp_path):
+def test_compile_all_mixed_file_with_section_rule_produces_pdf(tmp_path):
     tree_root = tmp_path / "tree-Chinese"
     tree_root.mkdir(parents=True)
     grammar_source = tree_root / "G.md"
     grammar_source.write_text(
-        "# G\n\n## Conjunctions [grammar]\n\n### copulative conjunction\n\n和\the2\tand\n\n"
-        "## Food\n\n牛肉\tniu2rou4\tbeef\n",
+        "# G\n\n## Food\n\n牛肉\tniu2rou4\tbeef\n\n"
+        "## Conjunctions [grammar]\n\nJoins two words.\n\n和\the2\tand\n",
         encoding="utf-8",
     )
 
@@ -720,12 +772,13 @@ def test_headings_are_markdown_escaped():
     deck = Deck(
         title="Food",
         categories=[
-            Category(name="*Very* common", grammar=True, subtitles=[Subtitle(name="Level 2 #")])
+            Category(name="*Very* common"),
+            Category(name="Level 2 #", grammar=True),
         ],
     )
     markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
     assert "## \\*Very\\* common\n" in markdown
-    assert "### Level 2 \\#\n" in markdown
+    assert "## Level 2 \\#\n" in markdown
 
 
 @pytest.mark.parametrize(
@@ -785,8 +838,8 @@ def test_punctuated_category_names_print_verbatim(tmp_path):
 
 
 @pytest.mark.integration
-def test_punctuated_subtitle_names_print_verbatim(tmp_path):
-    body = "".join(f"### {name}\n\n字\tzi4\tchar\n\n" for name in _PUNCTUATED_NAMES)
+def test_punctuated_explanations_print_verbatim(tmp_path):
+    body = "".join(f"{name}\n\n字\tzi4\tchar\n\n" for name in _PUNCTUATED_NAMES)
     source_file = tmp_path / "G.md"
     source_file.write_text(f"# G\n\n## Cat [grammar]\n\n{body}", encoding="utf-8")
     notebook_file = tmp_path / "G.pdf"
@@ -1651,7 +1704,7 @@ def _compile_text(tmp_path, kind, text, *, name="Lang"):
 @pytest.mark.integration
 @pytest.mark.parametrize(
     "where",
-    ["title", "heading", "subtitle", "category-entry", "typed-entry", "straight-entry"],
+    ["title", "heading", "explanation", "category-entry", "typed-entry", "straight-entry"],
 )
 def test_a_chinese_pdf_keeps_the_space_after_a_closing_quote(tmp_path, where):
     name, body = "Lang", "字\tzi4\tchar\n"
@@ -1659,8 +1712,8 @@ def test_a_chinese_pdf_keeps_the_space_after_a_closing_quote(tmp_path, where):
         name = 'a "b" c'
     elif where == "heading":
         body = '## a "b" c\n\n' + body
-    elif where == "subtitle":
-        body = '## Cat [grammar]\n\n### a "b" c\n\n' + body
+    elif where == "explanation":
+        body = '## Cat [grammar]\n\na "b" c\n\n' + body
     elif where == "category-entry":
         body = '## Cat\n\n字\tzi4\ta “b” c\n'
     elif where == "typed-entry":

@@ -15,7 +15,14 @@ from textual.widgets._tree import TreeNode
 from vimdiomas.compile import notebook_path_for
 from vimdiomas.config import NotebookConfig
 from vimdiomas.input_method import switch_to
-from vimdiomas.models import GRAMMAR_MARKER, Category, Deck, Entry, Subtitle
+from vimdiomas.models import (
+    GRAMMAR_MARKER,
+    Category,
+    Deck,
+    Entry,
+    Explanation,
+    explanation_problem,
+)
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import is_hanzi, normalise, syllable_count
 from vimdiomas.store import DirNode, FileNode, SourceReadError, read_source, walk
@@ -27,7 +34,14 @@ from vimdiomas.tui.screens.base import (
     file_leaf_label,
     literal,
 )
-from vimdiomas.tui.screens.panels import Backpanel, Panel, PanelScreen, SelectField, TextField
+from vimdiomas.tui.screens.panels import (
+    Backpanel,
+    ExplanationField,
+    Panel,
+    PanelScreen,
+    SelectField,
+    TextField,
+)
 from vimdiomas.writer import save
 
 NodeKind = Literal["dir", "file", "category", "uncategorized", "new_category"]
@@ -46,16 +60,10 @@ RESERVED_CATEGORY_NAMES = {"Tags"}
 CATEGORY_TYPES = [("vocabulary", "Vocabulary"), ("grammar", "Grammar")]
 DEFAULT_CATEGORY_TYPE = "vocabulary"
 
-# The sentinel value for the subtitle field's "create a new one" option
-# (Sprint 5 M5) — mirrors the tree's own "(new category)" leaf, which is a
-# label rather than a value but plays the same role.
-NEW_SUBTITLE = "(new subtitle)"
-
 FIELD_ORDER = [
     "category-name",
     "category-type",
-    "subtitle",
-    "subtitle-name",
+    "explanation",
     "word",
     "reading",
     "translation",
@@ -184,13 +192,20 @@ def _add_file_leaves(tree_node: TreeNode[NodeData], file_node: FileNode) -> None
     )
 
 
-def _subtitle_choices(category: Category) -> list[tuple[str, str]]:
-    """The subtitle field's options for a grammar `category`: `(none)`, each
-    existing subtitle by name, then `(new subtitle)`."""
-    choices = [("", "(none)")]
-    choices.extend((subtitle.name, subtitle.name) for subtitle in category.subtitles)
-    choices.append((NEW_SUBTITLE, NEW_SUBTITLE))
-    return choices
+def explanation_paragraphs(text: str) -> list[str]:
+    """The explanations the explanation field's `text` holds: one per
+    paragraph, a blank line separating two. A single line break inside a
+    paragraph is a space, and so is a tab, which would make the line read
+    back as an entry row."""
+    paragraphs: list[str] = []
+    current: list[str] = []
+    for line in text.replace("\t", " ").splitlines() + [""]:
+        if line.strip():
+            current.append(line.strip())
+        elif current:
+            paragraphs.append(" ".join(current))
+            current = []
+    return paragraphs
 
 
 class EntryScreen(PanelScreen):
@@ -240,8 +255,7 @@ class EntryScreen(PanelScreen):
                     yield SelectField(
                         "Type", CATEGORY_TYPES, value=DEFAULT_CATEGORY_TYPE, id="category-type"
                     )
-                    yield SelectField("Subtitle", [], id="subtitle")
-                    yield TextField(placeholder="new subtitle name", id="subtitle-name")
+                    yield ExplanationField(placeholder="Explanation", id="explanation")
                     kind = self.config.kind
                     yield WordInput(placeholder=kind.word_label, id="word")
                     if kind.has_reading:
@@ -287,43 +301,11 @@ class EntryScreen(PanelScreen):
             field.display = not is_new_category
             field.disabled = not is_valid
 
-        subtitle_field = self.query_one("#subtitle", SelectField)
-        subtitle_field.display = is_grammar_category
-        subtitle_field.disabled = not is_grammar_category
-        if is_grammar_category:
-            category = self._read_category(target)
-            subtitle_field.set_choices(_subtitle_choices(category) if category else [])
-        self._sync_subtitle_name_field(is_grammar_category, subtitle_field.value)
+        explanation_field = self.query_one("#explanation", ExplanationField)
+        explanation_field.display = is_grammar_category
+        explanation_field.disabled = not is_grammar_category
 
         self.query_one("#create-button", Button).disabled = not is_valid
-
-    def _sync_subtitle_name_field(self, is_grammar_category: bool, subtitle_value: str) -> None:
-        subtitle_name_field = self.query_one("#subtitle-name", Input)
-        subtitle_name_field.display = is_grammar_category and subtitle_value == NEW_SUBTITLE
-        subtitle_name_field.disabled = not subtitle_name_field.display
-
-    @on(SelectField.Changed, "#subtitle")
-    def _on_subtitle_changed(self, event: SelectField.Changed) -> None:
-        target = self._active_target
-        is_grammar_category = bool(target and target.kind == "category" and target.grammar)
-        self._sync_subtitle_name_field(is_grammar_category, event.value)
-        if is_grammar_category:
-            # Picking an option is a step forward in the form, not just a
-            # value change (dev feedback) — land on the subtitle-name field
-            # for (new subtitle), or straight on the word for (none)/an
-            # existing subtitle, rather than leaving focus on the select.
-            next_field_id = "subtitle-name" if event.value == NEW_SUBTITLE else "word"
-            self.query_one(f"#{next_field_id}").focus()
-
-    def _read_category(self, target: NodeData) -> Category | None:
-        """Re-parse `target`'s file and return the live
-        `Category` object matching `target.category_name` — always freshly
-        read from disk, same as every other create path in this screen.
-        `None` if the file can't be read (already reported)."""
-        deck = self._read_deck(target)
-        if deck is None:
-            return None
-        return next(c for c in deck.categories if c.name == target.category_name)
 
     def _read_deck(self, target: NodeData) -> Deck | None:
         """The target's file, freshly parsed. A file that can't be read is
@@ -381,15 +363,9 @@ class EntryScreen(PanelScreen):
         self.query_one(f"#{chain[next_index]}").focus()
 
     def _clear_form(self) -> None:
-        # "subtitle" is deliberately skipped: a Create leaves the field on
-        # the subtitle just used (Sprint 5 M5), so several entries can be
-        # added to it in a row without re-selecting it each time. It's only
-        # reset by `_apply_target_state`, when the tree target itself
-        # changes. The category type goes back to its default rather than
-        # to empty, which is not one of its options.
+        # The category type goes back to its default rather than to empty,
+        # which is not one of its options.
         for field_id in FIELD_ORDER:
-            if field_id == "subtitle":
-                continue
             for field in self.query(f"#{field_id}"):
                 field.value = DEFAULT_CATEGORY_TYPE if field_id == "category-type" else ""
         self._last_guess = ""
@@ -496,79 +472,54 @@ class EntryScreen(PanelScreen):
         self._focus_first_field()
 
     def _create_grammar_entry(self, target: NodeData) -> None:
-        """Create on a grammar category target (Sprint 5 M5): the
-        entry goes into the category directly (`(none)`), into an existing
-        subtitle, or into a subtitle created on the spot via
-        `(new subtitle)` — see requirements.md's Decisions."""
-        path = target.file_path
-        deck = self._read_deck(target)
-        if deck is None:
-            return
-        category = next(c for c in deck.categories if c.name == target.category_name)
-
-        subtitle_field = self.query_one("#subtitle", SelectField)
-        subtitle_value = subtitle_field.value
+        """Create on a grammar category target. Everything in a category is
+        taken to belong together, so whatever the form holds is appended to
+        the end of the category: the explanation, the entry, or both, the
+        explanation first. With neither, nothing happens; an entry, as on any
+        target, needs its word."""
+        explanation_field = self.query_one("#explanation", ExplanationField)
+        paragraphs = explanation_paragraphs(explanation_field.value)
+        for paragraph in paragraphs:
+            problem = explanation_problem(paragraph)
+            if problem is not None:
+                self.notify(problem, severity="error", markup=False)
+                explanation_field.focus()
+                return
 
         word = self.query_one("#word", Input).value
         translation = self.query_one("#translation", Input).value
         note = self.query_one("#note", Input).value or None
 
-        if subtitle_value == NEW_SUBTITLE:
-            subtitle_name = self.query_one("#subtitle-name", Input).value.strip()
-            if not subtitle_name:
-                return
+        if not paragraphs and not word:
+            return
 
-            reading = self._reading_to_store(word) if word else ""
+        entry = None
+        if word:
+            reading = self._reading_to_store(word)
             if reading is None:
                 return
+            entry = Entry(word=word, reading=reading, translation=translation, note=note)
 
-            subtitle = next((s for s in category.subtitles if s.name == subtitle_name), None)
-            if subtitle is None:
-                subtitle = Subtitle(name=subtitle_name)
-                category.subtitles.append(subtitle)
-
-            added_word = None
-            if word:
-                subtitle.entries.append(
-                    Entry(word=word, reading=reading, translation=translation, note=note)
-                )
-                added_word = word
-
-            save(deck, path, kind=self.config.kind)
-            self._dirty_files.add(path)
-
-            self._clear_form()
-            subtitle_field.set_choices(_subtitle_choices(category), value=subtitle_name)
-            self._sync_subtitle_name_field(True, subtitle_name)
-
-            message = (
-                f"{added_word} added successfully!"
-                if added_word
-                else f"{subtitle_name} added successfully!"
-            )
-            self.notify(message, markup=False)
-            self._focus_first_field()
+        path = target.file_path
+        deck = self._read_deck(target)
+        if deck is None:
             return
-
-        if not word:
-            return
-
-        reading = self._reading_to_store(word)
-        if reading is None:
-            return
-
-        entry = Entry(word=word, reading=reading, translation=translation, note=note)
-        if subtitle_value:
-            subtitle = next(s for s in category.subtitles if s.name == subtitle_value)
-            subtitle.entries.append(entry)
-        else:
+        category = next(c for c in deck.categories if c.name == target.category_name)
+        category.entries.extend(Explanation(paragraph) for paragraph in paragraphs)
+        if entry is not None:
             category.entries.append(entry)
 
         save(deck, path, kind=self.config.kind)
         self._dirty_files.add(path)
 
         self._clear_form()
-        self.notify(f"{word} added successfully!", markup=False)
+        if entry is None:
+            message = "Explanation added successfully!"
+        elif paragraphs:
+            message = f"Explanation and {word} added successfully!"
+        else:
+            message = f"{word} added successfully!"
+        self.notify(message, markup=False)
         self._focus_first_field()
 
     def _create_category(self, target: NodeData) -> None:
@@ -608,11 +559,9 @@ class EntryScreen(PanelScreen):
         existing_node = self._existing_category_leaf(parent, category_name)
         if existing_node is not None:
             # A second `## Food` would be a heading nothing can ever reach
-            # (Sprint 6 M1, #18). Selecting the one already there is what
-            # subtitle creation does with a duplicate subtitle name, so the two
-            # creation paths stop differing — and nothing is written.
-            # It keeps the type it has: the type field only applies to a
-            # category this creates.
+            # (Sprint 6 M1, #18), so the one already there is selected instead
+            # and nothing is written. It keeps the type it has: the type field
+            # only applies to a category this creates.
             self._select_category_leaf(
                 tree, existing_node, path, category_name, existing_node.data.grammar
             )
@@ -626,6 +575,19 @@ class EntryScreen(PanelScreen):
         save(deck, path, kind=self.config.kind)
         self._dirty_files.add(path)
 
+        # Listed where the file lays it out: a grammar category last, a
+        # vocabulary one after the other vocabulary categories, before the
+        # first grammar one (`models.ordered_categories`).
+        before = cursor_node
+        if not grammar:
+            before = next(
+                (
+                    child
+                    for child in parent.children
+                    if child.data is not None and child.data.kind == "category" and child.data.grammar
+                ),
+                cursor_node,
+            )
         new_node = parent.add_leaf(
             category_leaf_label(category_name, grammar),
             data=NodeData(
@@ -634,7 +596,7 @@ class EntryScreen(PanelScreen):
                 category_name=category_name,
                 grammar=grammar,
             ),
-            before=cursor_node,
+            before=before,
         )
         self._select_category_leaf(tree, new_node, path, category_name, grammar)
         self.notify(f"{category_name} added successfully!", markup=False)

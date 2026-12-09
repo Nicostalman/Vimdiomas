@@ -16,8 +16,8 @@ from vimdiomas.config import NotebookConfig
 from vimdiomas.languages import ALPHABETICAL, LANGUAGES, get_language
 from vimdiomas.parser import parse
 from vimdiomas.store import ensure_tree
-from vimdiomas.tui.screens.entry import NEW_SUBTITLE, EntryScreen, EntryTree
-from vimdiomas.tui.screens.panels import SelectField
+from vimdiomas.tui.screens.entry import EntryScreen, EntryTree
+from vimdiomas.models import Explanation
 
 # A word with an accent the language is known for, and its translation.
 WORDS = {
@@ -109,7 +109,7 @@ async def test_entry_adds_a_word_with_no_reading_and_it_parses_back(tmp_path, la
 
 
 @pytest.mark.parametrize("language", NEW_LANGUAGES)
-async def test_entry_adds_a_grammar_point_under_a_subtitle(tmp_path, language):
+async def test_entry_adds_an_explanation_and_a_grammar_point(tmp_path, language):
     word, translation = WORDS[language]
     app = _Host(_notebook(tmp_path, language))
     async with app.run_test() as pilot:
@@ -121,16 +121,16 @@ async def test_entry_adds_a_grammar_point_under_a_subtitle(tmp_path, language):
 
         screen.query_one("#word").value = word
         screen.query_one("#translation").value = translation
-        screen.query_one("#subtitle", SelectField).value = NEW_SUBTITLE
-        screen.query_one("#subtitle-name").value = "Uno"
+        screen.query_one("#explanation").value = "Uno: è così."
         screen._create_entry()
         await pilot.pause()
 
     path = tmp_path / "Frasi.md"
     deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=ALPHABETICAL)
     assert warnings == []
-    entries = [e for category in deck.categories for s in category.subtitles for e in s.entries]
-    assert [(e.word, e.translation) for e in entries] == [(word, translation)]
+    explanation, entry = deck.categories[0].entries
+    assert explanation == Explanation("Uno: è così.")
+    assert (entry.word, entry.reading, entry.translation) == (word, "", translation)
 
 
 @pytest.mark.parametrize("language", NEW_LANGUAGES)
@@ -141,7 +141,7 @@ def test_a_vocabulary_and_a_grammar_deck_render_with_no_reading_column(tmp_path,
     vocabulary.write_text(f"# Cibo\n\n## Generale\n\n{word}\t{translation}\n", encoding="utf-8")
     grammar = tmp_path / "Frasi.md"
     grammar.write_text(
-        f"# Frasi\n\n## Base [grammar]\n\n### Uno\n\n{word}\t{translation}\n", encoding="utf-8"
+        f"# Frasi\n\n## Base [grammar]\n\nUno: è così.\n\n{word}\t{translation}\n", encoding="utf-8"
     )
 
     for path in (vocabulary, grammar):
@@ -171,7 +171,7 @@ def test_a_grammar_deck_compiles_for_real_and_prints_the_accent(tmp_path, langua
     word, translation = WORDS[language]
     source = tmp_path / "Frasi.md"
     source.write_text(
-        f"# Frasi\n\n## Base [grammar]\n\n### Uno\n\n{word}\t{translation}\n", encoding="utf-8"
+        f"# Frasi\n\n## Base [grammar]\n\nUno: è così.\n\n{word}\t{translation}\n", encoding="utf-8"
     )
     pdf = tmp_path / "Frasi.pdf"
 

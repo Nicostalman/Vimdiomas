@@ -150,6 +150,14 @@ VimTree {
     width: 40;
 }
 
+/* Wide and several lines tall, so a good part of a paragraph stays in view
+   while it is written. */
+#entry-form ExplanationField {
+    width: 100%;
+    height: 8;
+    margin-bottom: 1;
+}
+
 TextField {
     margin-bottom: 1;
 }
