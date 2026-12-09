@@ -612,7 +612,7 @@ def content_tree(tmp_path):
     grammar.mkdir(parents=True)
     (grammar / "Conjunctions.md").write_text(
         "# Conjunctions\n\n"
-        "## Linking words\n\n"
+        "## Linking words [grammar]\n\n"
         "### copulative conjunction\n\n"
         "和\the2\tand\n",
         encoding="utf-8",

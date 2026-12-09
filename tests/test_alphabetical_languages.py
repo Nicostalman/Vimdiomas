@@ -42,10 +42,8 @@ class _Host(App):
 
 def _notebook(tmp_path, language) -> NotebookConfig:
     ensure_tree(tmp_path)
-    (tmp_path / "Vocabulary" / "Cibo.md").write_text("# Cibo\n\n## Generale\n\n", encoding="utf-8")
-    (tmp_path / "Grammar" / "Frasi.md").write_text(
-        "# Frasi\n\n## Base\n\n", encoding="utf-8"
-    )
+    (tmp_path / "Cibo.md").write_text("# Cibo\n\n## Generale\n\n", encoding="utf-8")
+    (tmp_path / "Frasi.md").write_text("# Frasi\n\n## Base [grammar]\n\n", encoding="utf-8")
     return NotebookConfig(
         tree_root=tmp_path, language=language, kind=get_language(language).kind
     )
@@ -103,7 +101,7 @@ async def test_entry_adds_a_word_with_no_reading_and_it_parses_back(tmp_path, la
         screen._create_entry()
         await pilot.pause()
 
-    path = tmp_path / "Vocabulary" / "Cibo.md"
+    path = tmp_path / "Cibo.md"
     deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=ALPHABETICAL)
     assert warnings == []
     entries = [entry for category in deck.categories for entry in category.entries]
@@ -128,8 +126,8 @@ async def test_entry_adds_a_grammar_point_under_a_subtitle(tmp_path, language):
         screen._create_entry()
         await pilot.pause()
 
-    path = tmp_path / "Grammar" / "Frasi.md"
-    deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=ALPHABETICAL, grammar=True)
+    path = tmp_path / "Frasi.md"
+    deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=ALPHABETICAL)
     assert warnings == []
     entries = [e for category in deck.categories for s in category.subtitles for e in s.entries]
     assert [(e.word, e.translation) for e in entries] == [(word, translation)]
@@ -143,13 +141,13 @@ def test_a_vocabulary_and_a_grammar_deck_render_with_no_reading_column(tmp_path,
     vocabulary.write_text(f"# Cibo\n\n## Generale\n\n{word}\t{translation}\n", encoding="utf-8")
     grammar = tmp_path / "Frasi.md"
     grammar.write_text(
-        f"# Frasi\n\n## Base\n\n### Uno\n\n{word}\t{translation}\n", encoding="utf-8"
+        f"# Frasi\n\n## Base [grammar]\n\n### Uno\n\n{word}\t{translation}\n", encoding="utf-8"
     )
 
-    for path, is_grammar in ((vocabulary, False), (grammar, True)):
-        deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=kind, grammar=is_grammar)
+    for path in (vocabulary, grammar):
+        deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=kind)
         assert warnings == []
-        markdown = render_markdown(deck, kind=kind, grammar=is_grammar)
+        markdown = render_markdown(deck, kind=kind)
         assert word in markdown and translation in markdown
 
 
@@ -173,11 +171,11 @@ def test_a_grammar_deck_compiles_for_real_and_prints_the_accent(tmp_path, langua
     word, translation = WORDS[language]
     source = tmp_path / "Frasi.md"
     source.write_text(
-        f"# Frasi\n\n## Base\n\n### Uno\n\n{word}\t{translation}\n", encoding="utf-8"
+        f"# Frasi\n\n## Base [grammar]\n\n### Uno\n\n{word}\t{translation}\n", encoding="utf-8"
     )
     pdf = tmp_path / "Frasi.pdf"
 
-    compile_file(source, pdf, kind=get_language(language).kind, grammar=True)
+    compile_file(source, pdf, kind=get_language(language).kind)
 
     text = _pdf_text(pdf)
     assert word in text and translation in text

@@ -70,15 +70,16 @@ def test_category_with_no_entries_parses_empty():
     assert deck.categories[0].entries == []
 
 
-# -- grammar mode (Sprint 5 M5) ------------------------------------------
+# -- grammar categories ---------------------------------------------------
 
 
 def test_grammar_fixture_parses_subtitles():
-    deck, warnings = parse(_load("Grammar.md"), "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, warnings = parse(_load("Grammar.md"), "Grammar", kind=CHARACTER_PHONETIC)
     assert warnings == []
 
     conjunctions = deck.categories[0]
     assert conjunctions.name == "Conjunctions"
+    assert conjunctions.grammar is True
     assert [e.word for e in conjunctions.entries] == ["..."]
 
     copulative, disjunctive = conjunctions.subtitles
@@ -90,11 +91,30 @@ def test_grammar_fixture_parses_subtitles():
 
     plain = deck.categories[1]
     assert plain.name == "Plain category"
+    assert plain.grammar is False
     assert plain.subtitles == []
 
 
-def test_grammar_fixture_without_flag_treats_subtitles_as_stray_lines():
-    deck, warnings = parse(_load("Grammar.md"), "Grammar", kind=CHARACTER_PHONETIC, grammar=False)
+def test_the_marker_makes_a_category_grammar_and_is_not_part_of_its_name():
+    deck, warnings = parse(
+        "# X\n\n## Food\n\n## Distance [grammar]\n\n## Odd[grammar]\n", "X", kind=CHARACTER_PHONETIC
+    )
+    assert warnings == []
+    assert [(c.name, c.grammar) for c in deck.categories] == [
+        ("Food", False),
+        ("Distance", True),
+        ("Odd", True),
+    ]
+
+
+def test_the_marker_only_counts_at_the_end_of_the_heading():
+    deck, _ = parse("# X\n\n## [grammar] notes\n", "X", kind=CHARACTER_PHONETIC)
+    assert [(c.name, c.grammar) for c in deck.categories] == [("[grammar] notes", False)]
+
+
+def test_subtitles_in_a_vocabulary_category_are_stray_lines():
+    text = _load("Grammar.md").replace("## Conjunctions [grammar]", "## Conjunctions")
+    deck, warnings = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
     conjunctions = deck.categories[0]
     assert conjunctions.subtitles == []
     # Every entry that was under a subtitle stays in the category instead.
@@ -104,7 +124,7 @@ def test_grammar_fixture_without_flag_treats_subtitles_as_stray_lines():
 
 
 def test_subtitle_before_any_category_is_a_warning():
-    deck, warnings = parse("# X\n\n### stray subtitle\n\n你好\tni3hao3\thello\n", "X", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, warnings = parse("# X\n\n### stray subtitle\n\n你好\tni3hao3\thello\n", "X", kind=CHARACTER_PHONETIC)
     assert deck.categories == []
     assert [e.word for e in deck.uncategorized] == ["你好"]
     assert len(warnings) == 1
@@ -113,22 +133,10 @@ def test_subtitle_before_any_category_is_a_warning():
 
 def test_subtitle_inside_tags_section_is_a_warning():
     text = "# X\n\n## Tags\n\n### not a tag\n\n#real\n"
-    deck, warnings = parse(text, "X", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, warnings = parse(text, "X", kind=CHARACTER_PHONETIC)
     assert deck.tags == ["real"]
     assert len(warnings) == 1
     assert warnings[0].message == "unrecognized line"
-
-
-def test_real_grammar_files_parse_identically_with_flag_on_and_off():
-    for filename, stem in [
-        ("Asking for directions.md", "Asking for directions"),
-        ("Clasificadores.md", "Clasificadores"),
-    ]:
-        text = _load(filename)
-        deck_off, warnings_off = parse(text, stem, kind=CHARACTER_PHONETIC, grammar=False)
-        deck_on, warnings_on = parse(text, stem, kind=CHARACTER_PHONETIC, grammar=True)
-        assert deck_off == deck_on
-        assert warnings_off == warnings_on == []
 
 
 # -- Sprint 6 M1 · #2: a row with an empty boundary field -----------------
@@ -277,7 +285,7 @@ def test_alphabetical_tab_indented_note_is_a_note_not_a_one_tab_row():
 
 def test_alphabetical_grammar_fixture_parses_subtitles():
     deck, warnings = parse(
-        _load("german/Grammar/Konjunktionen.md"), "Konjunktionen", kind=ALPHABETICAL, grammar=True
+        _load("german/Grammar/Konjunktionen.md"), "Konjunktionen", kind=ALPHABETICAL
     )
     assert warnings == []
     category = deck.categories[0]
@@ -307,173 +315,151 @@ def test_the_kind_decides_what_a_row_is():
 
 
 REPORTED = [
-    # (label, text, kind, grammar, expected messages)
+    # (label, text, kind, expected messages)
     (
         "markdown table",
         "# Food\n\n## Fruits\n\n| word | gloss |\n| --- | --- |\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line", "unrecognized line"],
     ),
     (
         "a line of prose",
         "# Food\n\n## Fruits\n\nI should learn these.\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"],
     ),
     (
         "yaml front matter",
         "---\ntitle: Food\n---\n\n# Food\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"] * 3,
     ),
     (
         "a #### heading",
         "# Food\n\n#### Deep\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"],
     ),
     (
         "a ## heading with no name",
         "# Food\n\n## \n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"],
     ),
     (
-        "a ### line in a vocabulary file",
+        "a ### line in a vocabulary category",
         "# Food\n\n## Fruits\n\n### Oops\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"],
     ),
     (
         "a stray note line",
         "# Food\n\n## Fruits\n\n    *orphan*\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"],
     ),
     (
         "a row with too few fields",
         "# Food\n\n## Fruits\n\n你好\n",
         CHARACTER_PHONETIC,
-        False,
         ["unrecognized line"],
     ),
     (
         "a row with a non-empty extra field",
         "# Food\n\n## Fruits\n\n你\tni3\tyou\tjunk\n",
         CHARACTER_PHONETIC,
-        False,
         ["extra column(s) never rendered: junk"],
     ),
     (
         "a German row with a third column",
         "# Essen\n\n## Obst\n\nApfel\tapple\tjunk\n",
         ALPHABETICAL,
-        False,
         ["extra column(s) never rendered: junk"],
     ),
     (
         "a row with no word",
         "# Food\n\n## Fruits\n\n\tni3\tyou\n",
         CHARACTER_PHONETIC,
-        False,
         ["an entry with no word"],
     ),
     (
         "prose in the tag block",
         "# Food\n\n## Tags\n\nthese are my notes\n",
         CHARACTER_PHONETIC,
-        False,
         ["not a tag: these, are, my, notes"],
     ),
     (
         "an unquoted multi-word tag",
         '# Food\n\n## Tags\n\n#C1 exam\n',
         CHARACTER_PHONETIC,
-        False,
         ["not a tag: exam"],
     ),
     (
         "a second tag block",
         "# Food\n\n## Tags\n\n#fruit\n\n## Tags\n\n你\tni3\tyou\n",
         CHARACTER_PHONETIC,
-        False,
         ["the tag block appears more than once", "not a tag: 你, ni3, you"],
     ),
     (
         "unparseable tag quoting",
         "# Food\n\n## Tags\n\n#\"don't\n",
         CHARACTER_PHONETIC,
-        False,
         ["unparseable tag syntax"],
     ),
     (
         "a header that is not the filename",
         "# Fruit\n\n## Fruits\n",
         CHARACTER_PHONETIC,
-        False,
         ["header 'Fruit' does not match filename 'Food'"],
     ),
     (
         "no header at all",
         "## Fruits\n\n你\tni3\tyou\n",
         CHARACTER_PHONETIC,
-        False,
         ["no '# Food' header line"],
     ),
     (
         "a duplicate category name",
         "# Food\n\n## Fruits\n\n## Fruits\n",
         CHARACTER_PHONETIC,
-        False,
         ["category 'Fruits' appears more than once"],
     ),
     (
         "a duplicate subtitle name",
-        "# Food\n\n## Fruits\n\n### Use\n\n### Use\n",
+        "# Food\n\n## Fruits [grammar]\n\n### Use\n\n### Use\n",
         CHARACTER_PHONETIC,
-        True,
         ["subtitle 'Use' appears more than once"],
     ),
     (
         "a subtitle outside any category",
         "# Food\n\n### Use\n",
         CHARACTER_PHONETIC,
-        True,
         ["unrecognized line"],
     ),
 ]
 
 
 @pytest.mark.parametrize(
-    "text,kind,grammar,expected",
+    "text,kind,expected",
     [case[1:] for case in REPORTED],
     ids=[case[0] for case in REPORTED],
 )
-def test_a_lossy_deviation_is_reported(text, kind, grammar, expected):
-    _, warnings = parse(text, "Food" if kind is CHARACTER_PHONETIC else "Essen",
-                        kind=kind, grammar=grammar)
+def test_a_lossy_deviation_is_reported(text, kind, expected):
+    _, warnings = parse(text, "Food" if kind is CHARACTER_PHONETIC else "Essen", kind=kind)
     assert [w.message for w in warnings] == expected
 
 
 @pytest.mark.parametrize(
-    "text,kind,grammar",
-    [case[1:4] for case in REPORTED],
+    "text,kind",
+    [case[1:3] for case in REPORTED],
     ids=[case[0] for case in REPORTED],
 )
-def test_a_reported_warning_carries_its_line_and_raw_text(text, kind, grammar):
+def test_a_reported_warning_carries_its_line_and_raw_text(text, kind):
     """Every warning can be shown as `line N: message` over the raw line. A
     file-level one (a missing header) has no line to blame: line 0, no raw
     line, and it is listed first."""
     lines = text.splitlines()
-    _, warnings = parse(text, "Food" if kind is CHARACTER_PHONETIC else "Essen",
-                        kind=kind, grammar=grammar)
+    _, warnings = parse(text, "Food" if kind is CHARACTER_PHONETIC else "Essen", kind=kind)
     for warning in warnings:
         if warning.line_number == 0:
             assert warning.raw_line == ""

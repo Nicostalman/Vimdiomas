@@ -340,7 +340,6 @@ def _fixture_readings():
             path.read_text(encoding="utf-8"),
             path.stem,
             kind=CHARACTER_PHONETIC,
-            grammar=path.stem == "Grammar",
         )
         entries = list(deck.uncategorized)
         for category in deck.categories:

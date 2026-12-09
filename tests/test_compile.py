@@ -18,6 +18,16 @@ from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
 from vimdiomas.models import Category, Deck, Entry, Subtitle
 from vimdiomas.parser import parse
 
+
+def _grammar_deck(deck: Deck) -> Deck:
+    """`deck` with every entry in a grammar category: its categories marked
+    grammar, and its uncategorized entries (always vocabulary) moved into a
+    grammar category of their own."""
+    categories = [dataclasses.replace(category, grammar=True) for category in deck.categories]
+    if deck.uncategorized:
+        categories.insert(0, Category(name="G", entries=deck.uncategorized, grammar=True))
+    return dataclasses.replace(deck, uncategorized=[], categories=categories)
+
 # Sprint 8 M5: the last column wraps at the width the others leave.
 _GLOSS_COLUMN = r">{\raggedright\arraybackslash}p{\GlossColumn}"
 _THREE_COLUMNS = r"\begin{longtable}{l@{\hspace{2em}}l@{\hspace{2em}}" + _GLOSS_COLUMN + "}"
@@ -127,7 +137,7 @@ def test_pair_hanzi_pinyin_extra_hanzi_past_syllable_list_does_not_raise():
     ]
 
 
-# -- grammar mode (Sprint 5 M5) ------------------------------------------
+# -- grammar categories ---------------------------------------------------
 
 
 def test_render_markdown_emits_subtitle_headings_after_category_entries():
@@ -136,6 +146,7 @@ def test_render_markdown_emits_subtitle_headings_after_category_entries():
         categories=[
             Category(
                 name="Conjunctions",
+                grammar=True,
                 entries=[Entry(word="...", reading="", translation="ellipsis")],
                 subtitles=[
                     Subtitle(
@@ -152,27 +163,38 @@ def test_render_markdown_emits_subtitle_headings_after_category_entries():
 
     ellipsis_index = markdown.index("ellipsis")
     copulative_index = markdown.index("### copulative conjunction")
-    entry_index = markdown.index("& hé & and")
+    entry_index = markdown.index(r"\HanziPinyin{和}{hé}")
     disjunctive_index = markdown.index("### disjunctive conjunction")
     assert ellipsis_index < copulative_index < entry_index < disjunctive_index
-    # The empty subtitle is a bare heading: no table follows it.
-    assert "longtable" not in markdown[disjunctive_index:]
+    # The empty subtitle is a bare heading: no block follows it.
+    assert "```" not in markdown[disjunctive_index:]
 
 
 def test_render_markdown_vocabulary_deck_has_no_subtitle_headings():
-    deck, _ = parse("# Food\n\n## Meat\n\n牛肉\tniu2rou4\tbeef\n", "Food", kind=CHARACTER_PHONETIC, grammar=False)
+    deck, _ = parse("# Food\n\n## Meat\n\n牛肉\tniu2rou4\tbeef\n", "Food", kind=CHARACTER_PHONETIC)
     markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
     assert "###" not in markdown
 
 
+def test_render_markdown_drops_the_grammar_marker_from_the_heading():
+    deck, _ = parse(
+        "# G\n\n## Conjunctions [grammar]\n\n和\the2\tand\n", "G", kind=CHARACTER_PHONETIC
+    )
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    assert "## Conjunctions\n" in markdown
+    assert "[grammar]" not in markdown
+
+
 def _conjunctions_deck():
-    """Shaped like the dev's real Grammar/Conjunctions.md: a plain category,
-    an entry with no reading, an entry with a note, and a subtitle."""
+    """Shaped like the dev's real Grammar/Conjunctions.md: a grammar
+    category, an entry with no reading, an entry with a note, and a
+    subtitle."""
     return Deck(
         title="Grammar",
         categories=[
             Category(
                 name="Conjunctions",
+                grammar=True,
                 entries=[
                     Entry(word="...", reading="", translation="ellipsis"),
                     Entry(word="好啦", reading="hao3la5", translation="ok then", note="test none"),
@@ -188,8 +210,8 @@ def _conjunctions_deck():
     )
 
 
-def test_render_markdown_grammar_mode_emits_hanzipinyin_not_longtable():
-    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC, grammar=True)
+def test_render_markdown_grammar_category_emits_hanzipinyin_not_longtable():
+    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
 
     assert r"\HanziPinyin" in markdown
     assert "longtable" not in markdown
@@ -197,21 +219,21 @@ def test_render_markdown_grammar_mode_emits_hanzipinyin_not_longtable():
     assert f"\\\\[{compile_module.GRAMMAR_ENTRY_GAP}]" in markdown
 
 
-def test_render_markdown_grammar_mode_note_gets_its_own_line():
+def test_render_markdown_grammar_category_note_gets_its_own_line():
     """The note sits on its own line below the translation, not beside it
     (M6, second manual pass), and closes the entry with the large gap."""
-    lines = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC, grammar=True).splitlines()
+    lines = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC).splitlines()
 
     translation = lines.index(r"ok then \\")
     assert lines[translation + 1].startswith(r"\textit{(test none)}")
 
 
-def test_render_markdown_grammar_mode_block_ends_paragraph_with_entry_gap():
+def test_render_markdown_grammar_category_block_ends_paragraph_with_entry_gap():
     """Each entries block's last entry ends the paragraph with the entry gap
     as a plain \\vspace, not a trailing \\\\[...] — that would add an empty
     line, making the gap before the next subtitle larger than between two
     entries (M6, third manual pass)."""
-    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC, grammar=True)
+    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
     gap = compile_module.GRAMMAR_ENTRY_GAP
 
     for block in markdown.split("```{=latex}")[1:]:
@@ -219,53 +241,60 @@ def test_render_markdown_grammar_mode_block_ends_paragraph_with_entry_gap():
         assert last_line.endswith(rf"\par\vspace{{{gap}}}")
 
 
-def test_render_markdown_grammar_mode_each_entries_block_is_noindent():
+def test_render_markdown_grammar_category_each_entries_block_is_noindent():
     """A grammar entries block is one raw LaTeX paragraph (M6) — unlike
     `_render_table`'s `longtable`, it's subject to \\parindent, so each
     block starts with an explicit \\noindent rather than relying on
     whatever heading (if any) precedes it."""
-    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC, grammar=True)
+    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
 
     for block in markdown.split("```{=latex}")[1:]:
         assert block.lstrip().startswith(r"\noindent")
 
 
-def test_render_markdown_grammar_mode_no_reading_entry_has_three_empty_pairs():
-    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC, grammar=True)
+def test_render_markdown_grammar_category_no_reading_entry_has_three_empty_pairs():
+    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
 
     assert markdown.count(r"\HanziPinyin{.}{}") == 3
 
 
-def test_render_markdown_grammar_mode_false_is_byte_for_byte_vocabulary_output():
+def test_render_markdown_mixed_document_renders_each_category_in_its_own_layout():
+    """A file holds both kinds: the uncategorized entries and a vocabulary
+    category are tables, a grammar category is stacked units."""
     deck = Deck(
-        title="Food",
+        title="U6",
         uncategorized=[Entry(word="苹果", reading="ping2guo3", translation="apple")],
         categories=[
-            Category(name="Meat", entries=[Entry(word="牛肉", reading="niu2rou4", translation="beef")])
+            Category(name="Meat", entries=[Entry(word="牛肉", reading="niu2rou4", translation="beef")]),
+            Category(
+                name="Distance",
+                grammar=True,
+                entries=[Entry(word="远", reading="yuan3", translation="far")],
+            ),
         ],
     )
 
-    assert render_markdown(deck, kind=CHARACTER_PHONETIC) == render_markdown(deck, kind=CHARACTER_PHONETIC, grammar=False)
-    assert r"\begin{longtable}" in render_markdown(deck, kind=CHARACTER_PHONETIC, grammar=False)
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    before_grammar, grammar_part = markdown.split("## Distance", 1)
+
+    assert before_grammar.count(r"\begin{longtable}") == 2
+    assert r"\HanziPinyin" not in before_grammar
+    assert r"\HanziPinyin{远}{yuǎn}" in grammar_part
+    assert "longtable" not in grammar_part
 
 
-def test_compile_file_passes_grammar_flag_to_render_markdown(tmp_path, monkeypatch):
-    render_calls = []
-    original_render_markdown = compile_module.render_markdown
+def test_compile_all_ignores_the_folder_a_file_is_in(tmp_path):
+    """Grammar is a category's type, written in the file: a file in a folder
+    named `Grammar/` with no marked category renders as vocabulary."""
+    tree_root = tmp_path / "tree-Chinese"
+    (tree_root / "Grammar").mkdir(parents=True)
+    source = tree_root / "Grammar" / "G.md"
+    source.write_text("# G\n\n## Cat\n\n你好\tni3hao3\thello\n", encoding="utf-8")
 
-    def _recording_render_markdown(deck, **kwargs):
-        render_calls.append(kwargs.get("grammar", False))
-        return original_render_markdown(deck, **kwargs)
+    markdown = compile_module.render_source(source, kind=CHARACTER_PHONETIC).markdown
 
-    monkeypatch.setattr(compile_module, "render_markdown", _recording_render_markdown)
-    monkeypatch.setattr(compile_module.subprocess, "run", lambda args, **kwargs: None)
-
-    source_file = tmp_path / "G.md"
-    source_file.write_text("# G\n\n和\the2\tand\n", encoding="utf-8")
-    notebook_file = tmp_path / "G.pdf"
-
-    compile_file(source_file, notebook_file, kind=CHARACTER_PHONETIC, grammar=True)
-    assert render_calls == [True]
+    assert r"\begin{longtable}" in markdown
+    assert r"\HanziPinyin" not in markdown
 
 
 @pytest.mark.integration
@@ -273,11 +302,11 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
     pypdf = pytest.importorskip("pypdf")
 
     tree_root = tmp_path / "tree-Chinese"
-    (tree_root / "Grammar").mkdir(parents=True)
-    grammar_source = tree_root / "Grammar" / "Conjunctions.md"
+    tree_root.mkdir(parents=True)
+    grammar_source = tree_root / "Conjunctions.md"
     grammar_source.write_text(
         "# Conjunctions\n\n"
-        "## Conjunctions\n\n"
+        "## Conjunctions [grammar]\n\n"
         "...\t\tellipsis\n"
         "好啦\thao3la5\tok then\n\n"
         "### new cat\n\n"
@@ -287,7 +316,7 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
 
     compiled = compile_all(tree_root, kind=CHARACTER_PHONETIC).compiled
 
-    notebook_file = tree_root / "Grammar" / "Conjunctions.pdf"
+    notebook_file = tree_root / "Conjunctions.pdf"
     assert compiled == [notebook_file]
     assert notebook_file.exists()
 
@@ -299,67 +328,23 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
     assert "啦" in text
     assert "hǎo" in text
     assert "ok then" in text
-
-
-def test_compile_file_passes_grammar_flag_to_parse(tmp_path, monkeypatch):
-    parse_calls = []
-    original_parse = compile_module.parse
-
-    def _recording_parse(text, stem, **kwargs):
-        parse_calls.append(kwargs.get("grammar", False))
-        return original_parse(text, stem, **kwargs)
-
-    monkeypatch.setattr(compile_module, "parse", _recording_parse)
-    monkeypatch.setattr(
-        compile_module.subprocess, "run", lambda args, **kwargs: None
-    )
-
-    source_file = tmp_path / "G.md"
-    source_file.write_text("# G\n\n## Cat\n\n### Sub\n\n你好\tni3hao3\thello\n", encoding="utf-8")
-    notebook_file = tmp_path / "G.pdf"
-
-    compile_file(source_file, notebook_file, kind=CHARACTER_PHONETIC, grammar=True)
-    assert parse_calls == [True]
-
-
-def test_compile_all_parses_grammar_folder_with_flag_and_vocabulary_without(tmp_path, monkeypatch):
-    tree_root = tmp_path / "tree-Chinese"
-    (tree_root / "Grammar").mkdir(parents=True)
-    (tree_root / "Vocabulary").mkdir(parents=True)
-    grammar_source = tree_root / "Grammar" / "G.md"
-    grammar_source.write_text(
-        "# G\n\n## Cat\n\n### Sub\n\n你好\tni3hao3\thello\n", encoding="utf-8"
-    )
-    vocab_source = tree_root / "Vocabulary" / "V.md"
-    vocab_source.write_text("# V\n\n再见\tzai4jian4\tbye\n", encoding="utf-8")
-
-    grammar_flags = {}
-
-    def _fake_compile(src, dst, *, grammar=False, **kwargs):
-        grammar_flags[src] = grammar
-        dst.write_bytes(b"%PDF fake")
-
-    monkeypatch.setattr("vimdiomas.compile.compile_file", _fake_compile)
-
-    compile_all(tree_root, kind=CHARACTER_PHONETIC)
-
-    assert grammar_flags[grammar_source] is True
-    assert grammar_flags[vocab_source] is False
+    assert "[grammar]" not in text
 
 
 @pytest.mark.integration
 def test_compile_all_grammar_subtitle_produces_pdf(tmp_path):
     tree_root = tmp_path / "tree-Chinese"
-    (tree_root / "Grammar").mkdir(parents=True)
-    grammar_source = tree_root / "Grammar" / "G.md"
+    tree_root.mkdir(parents=True)
+    grammar_source = tree_root / "G.md"
     grammar_source.write_text(
-        "# G\n\n## Conjunctions\n\n### copulative conjunction\n\n和\the2\tand\n",
+        "# G\n\n## Conjunctions [grammar]\n\n### copulative conjunction\n\n和\the2\tand\n\n"
+        "## Food\n\n牛肉\tniu2rou4\tbeef\n",
         encoding="utf-8",
     )
 
     compiled = compile_all(tree_root, kind=CHARACTER_PHONETIC).compiled
 
-    notebook_file = tree_root / "Grammar" / "G.pdf"
+    notebook_file = tree_root / "G.pdf"
     assert compiled == [notebook_file]
     assert notebook_file.exists()
     assert notebook_file.stat().st_size > 0
@@ -734,9 +719,11 @@ def test_escape_markdown_leaves_smart_typography_alone():
 def test_headings_are_markdown_escaped():
     deck = Deck(
         title="Food",
-        categories=[Category(name="*Very* common", subtitles=[Subtitle(name="Level 2 #")])],
+        categories=[
+            Category(name="*Very* common", grammar=True, subtitles=[Subtitle(name="Level 2 #")])
+        ],
     )
-    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC, grammar=True)
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
     assert "## \\*Very\\* common\n" in markdown
     assert "### Level 2 \\#\n" in markdown
 
@@ -801,10 +788,10 @@ def test_punctuated_category_names_print_verbatim(tmp_path):
 def test_punctuated_subtitle_names_print_verbatim(tmp_path):
     body = "".join(f"### {name}\n\n字\tzi4\tchar\n\n" for name in _PUNCTUATED_NAMES)
     source_file = tmp_path / "G.md"
-    source_file.write_text(f"# G\n\n## Cat\n\n{body}", encoding="utf-8")
+    source_file.write_text(f"# G\n\n## Cat [grammar]\n\n{body}", encoding="utf-8")
     notebook_file = tmp_path / "G.pdf"
 
-    compile_file(source_file, notebook_file, kind=CHARACTER_PHONETIC, grammar=True)
+    compile_file(source_file, notebook_file, kind=CHARACTER_PHONETIC)
 
     text = _pdf_text(notebook_file)
     for name in _PUNCTUATED_NAMES:
@@ -864,9 +851,9 @@ def test_pair_hanzi_pinyin_leaves_latin_unpaired():
 
 def test_render_collects_unsupported_syllables_in_both_layouts():
     deck = Deck(title="Food", uncategorized=[Entry("字", "x4", "char")])
-    for grammar in (False, True):
+    for layout in (deck, _grammar_deck(deck)):
         unsupported = []
-        render_markdown(deck, kind=CHARACTER_PHONETIC, grammar=grammar, unsupported=unsupported)
+        render_markdown(layout, kind=CHARACTER_PHONETIC, unsupported=unsupported)
         assert unsupported == ["x4"]
 
 
@@ -888,15 +875,16 @@ def test_compile_all_reports_an_unsupported_syllable_as_a_warning(tmp_path, monk
 
 
 @pytest.mark.integration
-@pytest.mark.parametrize("folder, grammar", [("Vocabulary", False), ("Grammar", True)])
-def test_syllabic_consonants_and_mixed_words_compile(tmp_path, folder, grammar):
+@pytest.mark.parametrize("grammar", [False, True])
+def test_syllabic_consonants_and_mixed_words_compile(tmp_path, grammar):
     from vimdiomas.pinyin import guess
 
     tree_root = tmp_path / "tree-Chinese"
-    (tree_root / folder).mkdir(parents=True)
-    source_file = tree_root / folder / "Words.md"
+    tree_root.mkdir(parents=True)
+    source_file = tree_root / "Words.md"
     rows = "".join(f"{h}\t{guess(h)}\t{g}\n" for h, g in [("嗯", "uh-huh"), ("T恤", "t-shirt")])
-    source_file.write_text(f"# Words\n\n{rows}", encoding="utf-8")
+    heading = "## Words [grammar]\n\n" if grammar else ""
+    source_file.write_text(f"# Words\n\n{heading}{rows}", encoding="utf-8")
 
     report = compile_all(tree_root, kind=CHARACTER_PHONETIC)
 
@@ -1046,6 +1034,7 @@ def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():
         categories=[
             Category(
                 name="Nebensätze",
+                grammar=True,
                 entries=[
                     Entry("weil", "", "because", note="verb last"),
                     Entry("obwohl", "", "although"),
@@ -1054,7 +1043,7 @@ def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():
         ],
     )
 
-    markdown = render_markdown(deck, kind=ALPHABETICAL, grammar=True)
+    markdown = render_markdown(deck, kind=ALPHABETICAL)
 
     gap, entry_gap = compile_module.GRAMMAR_PINYIN_GAP, compile_module.GRAMMAR_ENTRY_GAP
     assert (
@@ -1076,7 +1065,7 @@ def test_alphabetical_word_is_latex_escaped_like_hanzi():
     )
     table = render_markdown(deck, kind=ALPHABETICAL)
     assert r"{\Large R\&D\_50\%} & a \& b \\" in table
-    grammar = render_markdown(deck, kind=ALPHABETICAL, grammar=True)
+    grammar = render_markdown(_grammar_deck(deck), kind=ALPHABETICAL)
     assert r"\GrammarWord{R\&D\_50\%}" in grammar
 
 
@@ -1144,7 +1133,7 @@ def test_german_grammar_compiles_for_real_and_a_long_phrase_wraps(tmp_path):
     german = Path(__file__).parent / "fixtures" / "german" / "Grammar" / "Konjunktionen.md"
     notebook_file = tmp_path / "Konjunktionen.pdf"
 
-    compile_file(german, notebook_file, kind=ALPHABETICAL, grammar=True)
+    compile_file(german, notebook_file, kind=ALPHABETICAL)
 
     text = _pdf_text(notebook_file)
     assert "Kausal" in text and "Konzessiv" in text
@@ -1336,11 +1325,11 @@ def test_chinese_rows_that_fit_are_never_exceptions():
     assert "multicolumn" not in _table(CHARACTER_PHONETIC, *entries)
 
 
-def _compile_real(tmp_path, kind, text, grammar=False):
+def _compile_real(tmp_path, kind, text):
     source_file = tmp_path / "Lang.md"
     source_file.write_text(text, encoding="utf-8")
     notebook_file = tmp_path / "Lang.pdf"
-    compile_file(source_file, notebook_file, kind=kind, grammar=grammar)
+    compile_file(source_file, notebook_file, kind=kind)
     return notebook_file
 
 
@@ -1431,8 +1420,7 @@ def test_a_long_chinese_grammar_phrase_wraps_inside_the_margins(tmp_path):
     notebook_file = _compile_real(
         tmp_path,
         CHARACTER_PHONETIC,
-        f"# Lang\n\n## Frases\n\n{phrase}\t{pinyin}\ta long sentence\n",
-        grammar=True,
+        f"# Lang\n\n## Frases [grammar]\n\n{phrase}\t{pinyin}\ta long sentence\n",
     )
     assert "a long sentence" in _pdf_text(notebook_file)
     assert _right_edge_pt(notebook_file) <= _INSIDE_THE_MARGIN
@@ -1596,7 +1584,7 @@ def test_an_entrys_straight_quotes_are_curled_in_every_field(kind, grammar):
     deck = _quoted_deck()
     if kind.has_reading:
         deck.uncategorized[0].reading = "a"
-    markdown = render_markdown(deck, kind=kind, grammar=grammar)
+    markdown = render_markdown(_grammar_deck(deck) if grammar else deck, kind=kind)
     assert '"' not in markdown
     assert r"\textit{(“b” c)}" in markdown
     # A vocabulary word is also measured (Sprint 8 M5): one more occurrence.
@@ -1608,7 +1596,7 @@ def test_a_grammar_word_is_curled_whole_before_it_is_split_into_units():
         title="G",
         uncategorized=[Entry(word='他说"你好"', reading="ta1shuo1ni3hao3", translation="x")],
     )
-    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC, grammar=True)
+    markdown = render_markdown(_grammar_deck(deck), kind=CHARACTER_PHONETIC)
     assert r"\HanziPinyin{“}{}\HanziPinyin{你}" in markdown
     assert r"\HanziPinyin{好}{hǎo}\HanziPinyin{”}{}" in markdown
     assert r"\HanziPinyin{”}{}\HanziPinyin{“}" not in markdown
@@ -1616,7 +1604,7 @@ def test_a_grammar_word_is_curled_whole_before_it_is_split_into_units():
 
 def test_an_alphabetical_grammar_word_is_curled_whole():
     deck = Deck(title="G", uncategorized=[Entry(word='a "b" c', reading="", translation="x")])
-    markdown = render_markdown(deck, kind=ALPHABETICAL, grammar=True)
+    markdown = render_markdown(_grammar_deck(deck), kind=ALPHABETICAL)
     assert r"\GrammarWord{a “b” c}" in markdown
 
 
@@ -1652,11 +1640,11 @@ def _pdf_tokens(pdf_path):
     return [html.unescape(word) for word in re.findall(r">([^<>]+)</word>", boxes)]
 
 
-def _compile_text(tmp_path, kind, text, *, name="Lang", grammar=False):
+def _compile_text(tmp_path, kind, text, *, name="Lang"):
     source_file = tmp_path / f"{name}.md"
     source_file.write_text(text, encoding="utf-8")
     notebook_file = tmp_path / f"{name}.pdf"
-    compile_file(source_file, notebook_file, kind=kind, grammar=grammar)
+    compile_file(source_file, notebook_file, kind=kind)
     return notebook_file
 
 
@@ -1666,13 +1654,13 @@ def _compile_text(tmp_path, kind, text, *, name="Lang", grammar=False):
     ["title", "heading", "subtitle", "category-entry", "typed-entry", "straight-entry"],
 )
 def test_a_chinese_pdf_keeps_the_space_after_a_closing_quote(tmp_path, where):
-    name, body, grammar = "Lang", "字\tzi4\tchar\n", False
+    name, body = "Lang", "字\tzi4\tchar\n"
     if where == "title":
         name = 'a "b" c'
     elif where == "heading":
         body = '## a "b" c\n\n' + body
     elif where == "subtitle":
-        body, grammar = '## Cat\n\n### a "b" c\n\n' + body, True
+        body = '## Cat [grammar]\n\n### a "b" c\n\n' + body
     elif where == "category-entry":
         body = '## Cat\n\n字\tzi4\ta “b” c\n'
     elif where == "typed-entry":
@@ -1680,7 +1668,7 @@ def test_a_chinese_pdf_keeps_the_space_after_a_closing_quote(tmp_path, where):
     else:
         body = '字\tzi4\ta "b" c\n'
     pdf = _compile_text(
-        tmp_path, CHARACTER_PHONETIC, f"# {name}\n\n{body}", name=name, grammar=grammar
+        tmp_path, CHARACTER_PHONETIC, f"# {name}\n\n{body}", name=name
     )
     tokens = _pdf_tokens(pdf)
     assert "“b”" in tokens

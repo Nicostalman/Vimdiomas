@@ -1,6 +1,6 @@
 # Konjunktionen
 
-## Nebensätze
+## Nebensätze [grammar]
 
 und	and
 

@@ -21,8 +21,8 @@ class MainMenuScreen(MenuScreen):
 
     def on_mount(self) -> None:
         super().on_mount()
-        # A tree made before its folders were automatic, or by hand, is
-        # completed the next time its notebook is opened (Sprint 6 M6).
+        # A tree folder deleted by hand is recreated the next time its
+        # notebook is opened.
         ensure_tree(self.app.config.tree_root(self.language))
 
     def menu_options(self) -> list[MenuOption]:

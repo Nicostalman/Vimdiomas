@@ -550,10 +550,10 @@ async def test_finish_creates_tree_folders_for_every_selected_language(
         encoding="utf-8"
     ) == "已有内容"
     assert (existing_root / "tree-German").is_dir()
-    # Every tree has both folders, an existing one completed (Sprint 6 M6).
+    # Every tree exists, an existing one left as it was.
     for language in ("Chinese", "German"):
-        for folder in ("Vocabulary", "Grammar"):
-            assert (existing_root / f"tree-{language}" / folder).is_dir()
+        assert (existing_root / f"tree-{language}").is_dir()
+    assert sorted(p.name for p in (existing_root / "tree-Chinese").iterdir()) == ["keepme.md"]
     assert config.languages == [
         LanguageConfig(
             name="Chinese", input_method=HANZI, translation_input_method=ENGLISH
@@ -1306,8 +1306,8 @@ async def test_a_full_run_choosing_italian_writes_its_tree_and_config(monkeypatc
         assert pilot.app.screen.language == "Italian"
         await _advance_through_input_methods(pilot)
 
-    assert (root / "tree-Italian" / "Vocabulary").is_dir()
-    assert (root / "tree-Italian" / "Grammar").is_dir()
+    assert (root / "tree-Italian").is_dir()
+    assert list((root / "tree-Italian").iterdir()) == []
     assert [language.name for language in load_config().languages] == ["Italian"]
 
 

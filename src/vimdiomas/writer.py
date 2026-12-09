@@ -4,7 +4,7 @@ import tempfile
 from pathlib import Path
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Deck, Entry
+from vimdiomas.models import Deck, Entry, category_heading
 
 # A tab shifts the columns of a triad row and a newline splits it in two, so
 # neither can appear in a field (Sprint 6 M1, #15). Fields reaching the writer
@@ -74,10 +74,14 @@ def write(deck: Deck, *, kind: LanguageKind) -> str:
         lines.append("")
 
     for category in deck.categories:
-        lines.append(f"## {category.name}")
+        lines.append(f"## {category_heading(category)}")
         lines.append("")
         _render_entries(lines, category.entries, kind)
         lines.append("")
+        # Only a grammar category can hold subtitles: under a vocabulary
+        # heading a `### ` line would read back as an unrecognized line.
+        if category.subtitles and not category.grammar:
+            raise ValueError(f"{category.name!r}: a vocabulary category has no subtitles")
         for subtitle in category.subtitles:
             lines.append(f"### {subtitle.name}")
             lines.append("")

@@ -18,6 +18,9 @@ from vimdiomas.parser import parse
 class FileNode:
     path: Path
     categories: list[str] = field(default_factory=list)
+    # The names in `categories` that are grammar categories (`## Name
+    # [grammar]`); every other one is vocabulary.
+    grammar_categories: set[str] = field(default_factory=set)
     has_uncategorized: bool = False
     # Everything in the file the app would not have written (Sprint 6 M9).
     # Carried here rather than re-read per screen: both trees are built from
@@ -50,14 +53,8 @@ def read_source(path: Path) -> str:
         raise SourceReadError(f"could not be read: {exc}") from exc
 
 
-def _parse_file(path: Path, tree_root: Path, kind: LanguageKind) -> FileNode:
+def _parse_file(path: Path, kind: LanguageKind) -> FileNode:
     """One file as a tree node, with the warnings its text earned.
-
-    `grammar=` matters here, not only in the compiler (Sprint 6 M9): without
-    it every `### ` subtitle line of every grammar file is an "unrecognized
-    line", which was invisible only for as long as these warnings were
-    discarded. It is also what makes `categories`/`has_uncategorized` right
-    for a grammar file.
 
     A file that cannot be read or decoded is still a node, carrying one
     warning that says so — M1's rule that one bad file never locks the user
@@ -68,48 +65,19 @@ def _parse_file(path: Path, tree_root: Path, kind: LanguageKind) -> FileNode:
         text = read_source(path)
     except SourceReadError as exc:
         return FileNode(path=path, warnings=[Warning(0, str(exc), "")])
-    deck, warnings = parse(
-        text, path.stem, kind=kind, grammar=is_grammar(path, tree_root)
-    )
+    deck, warnings = parse(text, path.stem, kind=kind)
     return FileNode(
         path=path,
         categories=[category.name for category in deck.categories],
+        grammar_categories={category.name for category in deck.categories if category.grammar},
         has_uncategorized=bool(deck.uncategorized),
         warnings=warnings,
     )
 
 
-def is_grammar(path: Path, tree_root: Path) -> bool:
-    """Whether `path` is a grammar file (Sprint 5 M5): under `tree_root`,
-    with a top-level directory named `Grammar` (any case) somewhere before
-    it. A `Grammar/` folder nested deeper than the top level does not count,
-    and a path outside `tree_root` is never grammar."""
-    try:
-        relative = path.relative_to(tree_root)
-    except ValueError:
-        return False
-    parts = relative.parts
-    return len(parts) >= 2 and parts[0].lower() == "grammar"
-
-
-# The two folders every notebook's tree has: vocabulary files, and the grammar
-# files `is_grammar` recognises by their top-level `Grammar/` folder.
-TREE_FOLDERS = ("Vocabulary", "Grammar")
-
-
 def ensure_tree(tree_root: Path) -> None:
-    """Create `tree_root` and, inside it, the `Vocabulary/` and `Grammar/`
-    folders that are missing (Sprint 6 M6). Never touches what exists.
-
-    A folder counts as present in any case, as `is_grammar` matches `Grammar`
-    in any case: on a case-sensitive filesystem, creating `Grammar/` beside the
-    user's `grammar/` would split one notebook's grammar in two.
-    """
+    """Create `tree_root` if it is missing. Never touches what exists."""
     tree_root.mkdir(parents=True, exist_ok=True)
-    present = {child.name.lower() for child in tree_root.iterdir() if child.is_dir()}
-    for name in TREE_FOLDERS:
-        if name.lower() not in present:
-            (tree_root / name).mkdir()
 
 
 def validate_name(name: str) -> str | None:
@@ -140,30 +108,20 @@ def validate_name(name: str) -> str | None:
 def walk(root: Path, *, kind: LanguageKind) -> DirNode:
     """Build a directory -> file -> category tree rooted at `root`. `kind` is
     needed for a correct answer, not only for uniformity: `has_uncategorized`
-    depends on which lines are entry rows.
-
-    `root` is the notebook's tree root — both callers pass theirs — and is
-    carried down the recursion so each file can be parsed as the grammar or
-    vocabulary file it is (`is_grammar` answers that against the tree root,
-    not against the directory being listed)."""
-    return _walk(root, root, kind)
-
-
-def _walk(root: Path, tree_root: Path, kind: LanguageKind) -> DirNode:
+    depends on which lines are entry rows."""
     node = DirNode(path=root)
     for entry in sorted(root.iterdir(), key=lambda p: p.name):
         if entry.is_dir():
-            node.dirs.append(_walk(entry, tree_root, kind))
+            node.dirs.append(walk(entry, kind=kind))
         elif entry.suffix == ".md":
-            node.files.append(_parse_file(entry, tree_root, kind))
+            node.files.append(_parse_file(entry, kind))
     return node
 
 
 def _iter_md_paths(root: Path) -> Iterator[Path]:
     """Every `.md` under `root`, in the same order `_walk` visits them:
     subdirectories recursed depth-first (sorted by name) before a
-    directory's own files, so `Grammar/` comes before `Vocabulary/` the same
-    way it does in the tree. Used by `search_content` (M3) to walk files
+    directory's own files, the same way it does in the tree. Used by `search_content` (M3) to walk files
     without re-parsing them the way `walk` does — `ContentIndex` parses
     lazily, keyed by mtime, so this only has to name the files in order."""
     dirs: list[Path] = []
@@ -348,7 +306,7 @@ class ContentIndex:
                 text = read_source(path)
             except SourceReadError:
                 continue
-            deck, _ = parse(text, path.stem, kind=kind, grammar=is_grammar(path, tree_root))
+            deck, _ = parse(text, path.stem, kind=kind)
             rebuilt[path] = (mtime, deck)
         self.entries = rebuilt
 

@@ -2,7 +2,7 @@
 
 你好	ni3hao3	hello
 
-## Conjunctions
+## Conjunctions [grammar]
 
 ...		ellipsis
 

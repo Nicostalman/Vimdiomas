@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
-from vimdiomas.models import Deck, Entry
+from vimdiomas.models import Category, Deck, Entry, Subtitle
 from vimdiomas.parser import _split_tags_line, parse
 from vimdiomas.writer import _render_tag, save, write
 
@@ -50,39 +50,59 @@ def test_category_with_no_entries_round_trips_unchanged():
     assert deck_again.categories[0].entries == []
 
 
-# -- grammar mode (Sprint 5 M5) ------------------------------------------
+# -- grammar categories ------------------------------------------
 
 
 def test_grammar_round_trip_property():
     text = _load("Grammar.md")
-    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
     rewritten = write(deck, kind=CHARACTER_PHONETIC)
-    deck_again, _ = parse(rewritten, "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck_again, _ = parse(rewritten, "Grammar", kind=CHARACTER_PHONETIC)
     assert deck_again == deck
 
 
 def test_grammar_noop_rewrite_is_byte_identical():
     text = _load("Grammar.md")
-    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
     assert write(deck, kind=CHARACTER_PHONETIC) == text
 
 
-def test_grammar_deck_with_no_subtitles_round_trips():
+def test_deck_with_no_subtitles_round_trips():
     text = _load("Clasificadores.md")
-    deck, _ = parse(text, "Clasificadores", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, _ = parse(text, "Clasificadores", kind=CHARACTER_PHONETIC)
     rewritten = write(deck, kind=CHARACTER_PHONETIC)
-    deck_again, _ = parse(rewritten, "Clasificadores", kind=CHARACTER_PHONETIC, grammar=True)
+    deck_again, _ = parse(rewritten, "Clasificadores", kind=CHARACTER_PHONETIC)
     assert deck_again == deck
     assert all(category.subtitles == [] for category in deck.categories)
 
 
 def test_subtitle_with_no_entries_round_trips():
-    text = "# G\n\n## Cat\n\n你好\tni3hao3\thello\n\n### Empty Sub\n\n"
-    deck, _ = parse(text, "G", kind=CHARACTER_PHONETIC, grammar=True)
+    text = "# G\n\n## Cat [grammar]\n\n你好\tni3hao3\thello\n\n### Empty Sub\n\n"
+    deck, _ = parse(text, "G", kind=CHARACTER_PHONETIC)
     assert deck.categories[0].subtitles[0].entries == []
     rewritten = write(deck, kind=CHARACTER_PHONETIC)
-    deck_again, _ = parse(rewritten, "G", kind=CHARACTER_PHONETIC, grammar=True)
+    deck_again, _ = parse(rewritten, "G", kind=CHARACTER_PHONETIC)
     assert deck_again == deck
+
+
+def test_a_mixed_document_round_trips_with_each_category_keeping_its_type():
+    text = (
+        "# U6\n\n苹果\tping2guo3\tapple\n\n## Food\n\n牛肉\tniu2rou4\tbeef\n\n"
+        "## Distance [grammar]\n\n远\tyuan3\tfar\n\n### Questions\n\n远不远\tyuan3bu4yuan3\tfar?\n"
+    )
+    deck, warnings = parse(text, "U6", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    assert [c.grammar for c in deck.categories] == [False, True]
+    assert write(deck, kind=CHARACTER_PHONETIC) == text
+
+
+def test_a_vocabulary_category_with_subtitles_is_refused():
+    deck = Deck(
+        title="G",
+        categories=[Category(name="Food", subtitles=[Subtitle(name="Meat")])],
+    )
+    with pytest.raises(ValueError):
+        write(deck, kind=CHARACTER_PHONETIC)
 
 
 def test_save_is_atomic_and_leaves_no_temp_file(tmp_path):
@@ -209,21 +229,21 @@ def test_entry_with_an_empty_field_round_trips(fields, expected_warnings):
 
 # -- Sprint 6 M6: an alphabetical row is `word<TAB>translation` -------------
 
-GERMAN_FIXTURES = [("german/Essen.md", "Essen", False), ("german/Grammar/Konjunktionen.md", "Konjunktionen", True)]
+GERMAN_FIXTURES = [("german/Essen.md", "Essen"), ("german/Grammar/Konjunktionen.md", "Konjunktionen")]
 
 
-@pytest.mark.parametrize("filename,stem,grammar", GERMAN_FIXTURES)
-def test_german_fixtures_rewrite_byte_identically(filename, stem, grammar):
+@pytest.mark.parametrize("filename,stem", GERMAN_FIXTURES)
+def test_german_fixtures_rewrite_byte_identically(filename, stem):
     text = _load(filename)
-    deck, warnings = parse(text, stem, kind=ALPHABETICAL, grammar=grammar)
+    deck, warnings = parse(text, stem, kind=ALPHABETICAL)
     assert warnings == []
     assert write(deck, kind=ALPHABETICAL) == text
 
 
-@pytest.mark.parametrize("filename,stem,grammar", GERMAN_FIXTURES)
-def test_german_round_trip_property(filename, stem, grammar):
-    deck, _ = parse(_load(filename), stem, kind=ALPHABETICAL, grammar=grammar)
-    again, _ = parse(write(deck, kind=ALPHABETICAL), stem, kind=ALPHABETICAL, grammar=grammar)
+@pytest.mark.parametrize("filename,stem", GERMAN_FIXTURES)
+def test_german_round_trip_property(filename, stem):
+    deck, _ = parse(_load(filename), stem, kind=ALPHABETICAL)
+    again, _ = parse(write(deck, kind=ALPHABETICAL), stem, kind=ALPHABETICAL)
     assert again == deck
 
 

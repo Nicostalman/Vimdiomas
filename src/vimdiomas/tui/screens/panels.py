@@ -150,7 +150,7 @@ class SelectField(Vertical):
     class Changed(Message):
         """Posted when the user picks an option from the deployed list —
         not when `value` is set from code (e.g. by `set_choices`). Entry's
-        grammar subtitle field (Sprint 5 M5) uses this to show or hide the
+        subtitle field (shown on grammar categories) uses this to show or hide the
         new-subtitle name field as the selection changes."""
 
         def __init__(self, select_field: "SelectField", value: str) -> None:
@@ -196,8 +196,8 @@ class SelectField(Vertical):
         """Replace the deployed list's options and reset the field's value.
 
         Used where a field's choices depend on what's currently selected
-        elsewhere on the screen (Entry's grammar subtitle field, Sprint 5
-        M5: the subtitle list is per-category) rather than being fixed at
+        elsewhere on the screen (Entry's subtitle field: the subtitle list
+        is per-category) rather than being fixed at
         construction the way Settings' input-method lists are.
         """
         self.choices = choices

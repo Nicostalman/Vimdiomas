@@ -12,7 +12,6 @@ from vimdiomas.store import (
     ensure_tree,
     fold,
     fuzzy,
-    is_grammar,
     pinyin_key,
     read_source,
     search_content,
@@ -104,21 +103,6 @@ def test_fuzzy_drops_non_matches():
     assert fuzzy("xyz", ["Food", "Fried noodles"]) == []
 
 
-def test_is_grammar_top_level_folder_any_case():
-    root = Path("/tree")
-    assert is_grammar(root / "Grammar" / "x.md", root) is True
-    assert is_grammar(root / "grammar" / "x.md", root) is True
-    assert is_grammar(root / "GRAMMAR" / "sub" / "x.md", root) is True
-
-
-def test_is_grammar_false_for_vocabulary_and_edge_cases():
-    root = Path("/tree")
-    assert is_grammar(root / "Vocabulary" / "x.md", root) is False
-    assert is_grammar(root / "Vocabulary" / "Grammar" / "x.md", root) is False
-    assert is_grammar(root / "Grammar.md", root) is False
-    assert is_grammar(Path("/other") / "Grammar" / "x.md", root) is False
-
-
 def test_fuzzy_word_start_bonus():
     # "o" starts a word in "Ox" but sits mid-word in "Toy" - isolates the
     # word-start bonus since a single-character query has no gap penalty.
@@ -188,36 +172,22 @@ def test_walk_of_a_german_tree_sees_uncategorized_two_column_rows(tmp_path):
 # -- Sprint 6 M6: a notebook's folders are created ---------------------------
 
 
-def test_ensure_tree_creates_the_tree_and_both_folders(tmp_path):
+def test_ensure_tree_creates_the_tree_and_nothing_inside_it(tmp_path):
     root = tmp_path / "tree-German"
     ensure_tree(root)
-    assert sorted(p.name for p in root.iterdir()) == ["Grammar", "Vocabulary"]
+    assert root.is_dir()
+    assert list(root.iterdir()) == []
 
 
-def test_ensure_tree_completes_a_tree_without_touching_what_is_there(tmp_path):
+def test_ensure_tree_leaves_an_existing_tree_as_it_is(tmp_path):
     (tmp_path / "Vocabulary").mkdir()
     (tmp_path / "Vocabulary" / "Essen.md").write_text("# Essen\n", encoding="utf-8")
-    (tmp_path / "Other").mkdir()
 
     ensure_tree(tmp_path)
+    ensure_tree(tmp_path)
 
-    assert (tmp_path / "Grammar").is_dir()
+    assert sorted(p.name for p in tmp_path.iterdir()) == ["Vocabulary"]
     assert (tmp_path / "Vocabulary" / "Essen.md").read_text(encoding="utf-8") == "# Essen\n"
-    assert (tmp_path / "Other").is_dir()
-    assert not any(tmp_path.glob("**/*.tmp"))
-
-
-def test_ensure_tree_treats_a_folder_of_any_case_as_present(tmp_path):
-    (tmp_path / "grammar").mkdir()
-    (tmp_path / "VOCABULARY").mkdir()
-    ensure_tree(tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["VOCABULARY", "grammar"]
-
-
-def test_ensure_tree_is_idempotent(tmp_path):
-    ensure_tree(tmp_path)
-    ensure_tree(tmp_path)
-    assert sorted(p.name for p in tmp_path.iterdir()) == ["Grammar", "Vocabulary"]
 
 
 # -- Sprint 6 M9: a file's warnings travel on its tree node -----------------
@@ -228,28 +198,30 @@ def _file(tree, dirname, stem):
     return next(f for f in node.files if f.path.stem == stem)
 
 
-def test_a_grammar_file_is_walked_as_a_grammar_file(tmp_path):
-    """`walk` parses with `grammar=` for a file under `Grammar/` (Sprint 6
-    M9). Without it every `### ` subtitle line is an "unrecognized line" —
-    which was invisible only while these warnings were discarded."""
+def test_walk_reads_each_categorys_type_from_the_file_not_its_folder(tmp_path):
+    """A `### ` line is a subtitle under a `[grammar]` category and an
+    unrecognized line under any other, whatever folder the file is in."""
     grammar = tmp_path / "Grammar"
     grammar.mkdir()
-    (grammar / "Cases.md").write_text(
-        "# Cases\n\n## Dative\n\n### After mit\n\n我\two3\tme\n", encoding="utf-8"
+    (grammar / "Same.md").write_text(
+        "# Same\n\n## Dative\n\n### After mit\n\n我\two3\tme\n", encoding="utf-8"
     )
     vocab = tmp_path / "Vocabulary"
     vocab.mkdir()
-    (vocab / "Same.md").write_text(
-        "# Same\n\n## Dative\n\n### After mit\n\n我\two3\tme\n", encoding="utf-8"
+    (vocab / "Cases.md").write_text(
+        "# Cases\n\n## Food\n\n## Dative [grammar]\n\n### After mit\n\n我\two3\tme\n",
+        encoding="utf-8",
     )
 
     tree = walk(tmp_path, kind=CHARACTER_PHONETIC)
 
-    assert _file(tree, "Grammar", "Cases").warnings == []
-    # The same line in a vocabulary file has no subtitle level to be.
-    assert [w.message for w in _file(tree, "Vocabulary", "Same").warnings] == [
-        "unrecognized line"
-    ]
+    cases = _file(tree, "Vocabulary", "Cases")
+    assert cases.warnings == []
+    assert cases.categories == ["Food", "Dative"]
+    assert cases.grammar_categories == {"Dative"}
+    same = _file(tree, "Grammar", "Same")
+    assert same.grammar_categories == set()
+    assert [w.message for w in same.warnings] == ["unrecognized line"]
 
 
 def test_the_real_fixture_tree_walks_without_warnings():
@@ -354,7 +326,7 @@ def _chinese_tree(root: Path) -> Path:
     grammar.mkdir(parents=True)
     (grammar / "Conjunctions.md").write_text(
         "# Conjunctions\n\n"
-        "## Linking words\n\n"
+        "## Linking words [grammar]\n\n"
         "### copulative conjunction\n\n"
         "和\the2\tand\n",
         encoding="utf-8",

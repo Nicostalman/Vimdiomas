@@ -3,6 +3,7 @@ from functools import partial
 from pathlib import Path
 from typing import Literal
 
+from rich.text import Text
 from textual import on
 from textual.app import ComposeResult
 from textual.binding import Binding
@@ -14,10 +15,10 @@ from textual.widgets._tree import TreeNode
 from vimdiomas.compile import notebook_path_for
 from vimdiomas.config import NotebookConfig
 from vimdiomas.input_method import switch_to
-from vimdiomas.models import Category, Deck, Entry, Subtitle
+from vimdiomas.models import GRAMMAR_MARKER, Category, Deck, Entry, Subtitle
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import is_hanzi, normalise, syllable_count
-from vimdiomas.store import DirNode, FileNode, SourceReadError, is_grammar, read_source, walk
+from vimdiomas.store import DirNode, FileNode, SourceReadError, read_source, walk
 from vimdiomas.tui.screens.base import (
     FooterHint,
     NoShiftArrowsTree,
@@ -40,6 +41,11 @@ VALID_TARGET_KINDS = {"category", "uncategorized", "new_category"}
 # refusing it would reject a name that isn't broken.
 RESERVED_CATEGORY_NAMES = {"Tags"}
 
+# The new-category type field's options. A grammar category is written with
+# `GRAMMAR_MARKER` after its name; a vocabulary one without.
+CATEGORY_TYPES = [("vocabulary", "Vocabulary"), ("grammar", "Grammar")]
+DEFAULT_CATEGORY_TYPE = "vocabulary"
+
 # The sentinel value for the subtitle field's "create a new one" option
 # (Sprint 5 M5) — mirrors the tree's own "(new category)" leaf, which is a
 # label rather than a value but plays the same role.
@@ -47,6 +53,7 @@ NEW_SUBTITLE = "(new subtitle)"
 
 FIELD_ORDER = [
     "category-name",
+    "category-type",
     "subtitle",
     "subtitle-name",
     "word",
@@ -118,10 +125,8 @@ class NodeData:
     kind: NodeKind
     file_path: Path | None = None
     category_name: str | None = None
-    # Whether the file this node belongs to lives under Grammar/ (Sprint 5
-    # M5, `store.is_grammar`) — decided once per file when the tree is
-    # built, and carried on every leaf under it so the form can tell without
-    # re-deriving it from the path each time.
+    # Whether this is a grammar category (`## Name [grammar]`), read from
+    # the file when the tree is built. Only ever true on a category leaf.
     grammar: bool = False
 
 
@@ -133,32 +138,39 @@ class EntryTree(NoShiftArrowsTree[NodeData]):
     """
 
 
-def build_tree(tree: EntryTree, dir_node: DirNode, tree_root: Path) -> None:
+def build_tree(tree: EntryTree, dir_node: DirNode) -> None:
     tree.root.data = NodeData(kind="dir")
     build_dir_tree(
         tree.root,
         dir_node,
         lambda _dir: NodeData(kind="dir"),
-        partial(_add_file_leaves, tree_root=tree_root),
+        _add_file_leaves,
     )
     tree.root.expand()
 
 
-def _add_file_leaves(
-    tree_node: TreeNode[NodeData], file_node: FileNode, *, tree_root: Path
-) -> None:
-    grammar = is_grammar(file_node.path, tree_root)
+def category_leaf_label(category_name: str, grammar: bool) -> Text:
+    """A category's label in the tree: its name, plus a dim `grammar` marker
+    for a grammar category so the two kinds can be told apart."""
+    label = literal(category_name)
+    if grammar:
+        label.append(" · grammar", style="dim")
+    return label
+
+
+def _add_file_leaves(tree_node: TreeNode[NodeData], file_node: FileNode) -> None:
     node = tree_node.add(
         file_leaf_label(file_node),
-        data=NodeData(kind="file", file_path=file_node.path, grammar=grammar),
+        data=NodeData(kind="file", file_path=file_node.path),
     )
     node.add_leaf(
         "(uncategorized)",
-        data=NodeData(kind="uncategorized", file_path=file_node.path, grammar=grammar),
+        data=NodeData(kind="uncategorized", file_path=file_node.path),
     )
     for category_name in file_node.categories:
+        grammar = category_name in file_node.grammar_categories
         node.add_leaf(
-            literal(category_name),
+            category_leaf_label(category_name, grammar),
             data=NodeData(
                 kind="category",
                 file_path=file_node.path,
@@ -168,12 +180,12 @@ def _add_file_leaves(
         )
     node.add_leaf(
         "(new category)",
-        data=NodeData(kind="new_category", file_path=file_node.path, grammar=grammar),
+        data=NodeData(kind="new_category", file_path=file_node.path),
     )
 
 
 def _subtitle_choices(category: Category) -> list[tuple[str, str]]:
-    """The grammar subtitle field's options for `category`: `(none)`, each
+    """The subtitle field's options for a grammar `category`: `(none)`, each
     existing subtitle by name, then `(new subtitle)`."""
     choices = [("", "(none)")]
     choices.extend((subtitle.name, subtitle.name) for subtitle in category.subtitles)
@@ -211,7 +223,6 @@ class EntryScreen(PanelScreen):
                     source_path,
                     notebook_path,
                     kind=self.config.kind,
-                    grammar=is_grammar(source_path, self.tree_root),
                 ),
                 thread=True,
                 exclusive=False,
@@ -226,6 +237,9 @@ class EntryScreen(PanelScreen):
                 with Panel(id="entry-form"):
                     yield Static("Choose a category", id="target-warning")
                     yield TextField(placeholder="new category name", id="category-name")
+                    yield SelectField(
+                        "Type", CATEGORY_TYPES, value=DEFAULT_CATEGORY_TYPE, id="category-type"
+                    )
                     yield SelectField("Subtitle", [], id="subtitle")
                     yield TextField(placeholder="new subtitle name", id="subtitle-name")
                     kind = self.config.kind
@@ -240,7 +254,7 @@ class EntryScreen(PanelScreen):
     def on_mount(self) -> None:
         super().on_mount()
         tree = self.query_one("#entry-tree", EntryTree)
-        build_tree(tree, walk(self.tree_root, kind=self.config.kind), self.tree_root)
+        build_tree(tree, walk(self.tree_root, kind=self.config.kind))
         self._apply_target_state(None)
 
     # -- tree selection -----------------------------------------------
@@ -262,6 +276,9 @@ class EntryScreen(PanelScreen):
 
         self.query_one("#target-warning", Static).display = not is_valid
         self.query_one("#category-name", Input).display = is_new_category
+        category_type_field = self.query_one("#category-type", SelectField)
+        category_type_field.display = is_new_category
+        category_type_field.disabled = not is_new_category
         for reading in self.query("#reading"):
             reading.display = not is_new_category
             reading.disabled = not is_valid
@@ -299,7 +316,7 @@ class EntryScreen(PanelScreen):
             self.query_one(f"#{next_field_id}").focus()
 
     def _read_category(self, target: NodeData) -> Category | None:
-        """Re-parse `target`'s file (grammar mode) and return the live
+        """Re-parse `target`'s file and return the live
         `Category` object matching `target.category_name` — always freshly
         read from disk, same as every other create path in this screen.
         `None` if the file can't be read (already reported)."""
@@ -319,9 +336,7 @@ class EntryScreen(PanelScreen):
                 f"{target.file_path.name} {exc}", severity="error", markup=False
             )
             return None
-        deck, _ = parse(
-            text, target.file_path.stem, kind=self.config.kind, grammar=target.grammar
-        )
+        deck, _ = parse(text, target.file_path.stem, kind=self.config.kind)
         return deck
 
     @on(Tree.NodeSelected)
@@ -370,12 +385,13 @@ class EntryScreen(PanelScreen):
         # the subtitle just used (Sprint 5 M5), so several entries can be
         # added to it in a row without re-selecting it each time. It's only
         # reset by `_apply_target_state`, when the tree target itself
-        # changes.
+        # changes. The category type goes back to its default rather than
+        # to empty, which is not one of its options.
         for field_id in FIELD_ORDER:
             if field_id == "subtitle":
                 continue
             for field in self.query(f"#{field_id}"):
-                field.value = ""
+                field.value = DEFAULT_CATEGORY_TYPE if field_id == "category-type" else ""
         self._last_guess = ""
 
     @on(Input.Changed, "#word")
@@ -480,7 +496,7 @@ class EntryScreen(PanelScreen):
         self._focus_first_field()
 
     def _create_grammar_entry(self, target: NodeData) -> None:
-        """Create on a grammar file's category target (Sprint 5 M5): the
+        """Create on a grammar category target (Sprint 5 M5): the
         entry goes into the category directly (`(none)`), into an existing
         subtitle, or into a subtitle created on the spot via
         `(new subtitle)` — see requirements.md's Decisions."""
@@ -573,6 +589,17 @@ class EntryScreen(PanelScreen):
             )
             return
 
+        if category_name.endswith(GRAMMAR_MARKER):
+            # Written as a heading, the name would read back as a grammar
+            # category with the marker taken off.
+            self.notify(
+                f"A category name can't end with {GRAMMAR_MARKER}.",
+                severity="error",
+                markup=False,
+            )
+            return
+
+        grammar = self.query_one("#category-type", SelectField).value == "grammar"
         path = target.file_path
         tree = self.query_one("#entry-tree", EntryTree)
         cursor_node = tree.cursor_node
@@ -584,8 +611,10 @@ class EntryScreen(PanelScreen):
             # (Sprint 6 M1, #18). Selecting the one already there is what
             # subtitle creation does with a duplicate subtitle name, so the two
             # creation paths stop differing — and nothing is written.
+            # It keeps the type it has: the type field only applies to a
+            # category this creates.
             self._select_category_leaf(
-                tree, existing_node, path, category_name, target.grammar
+                tree, existing_node, path, category_name, existing_node.data.grammar
             )
             self.notify(f"{category_name} already exists — selected.", markup=False)
             return
@@ -593,21 +622,21 @@ class EntryScreen(PanelScreen):
         deck = self._read_deck(target)
         if deck is None:
             return
-        deck.categories.append(Category(name=category_name, entries=[]))
+        deck.categories.append(Category(name=category_name, entries=[], grammar=grammar))
         save(deck, path, kind=self.config.kind)
         self._dirty_files.add(path)
 
         new_node = parent.add_leaf(
-            literal(category_name),
+            category_leaf_label(category_name, grammar),
             data=NodeData(
                 kind="category",
                 file_path=path,
                 category_name=category_name,
-                grammar=target.grammar,
+                grammar=grammar,
             ),
             before=cursor_node,
         )
-        self._select_category_leaf(tree, new_node, path, category_name, target.grammar)
+        self._select_category_leaf(tree, new_node, path, category_name, grammar)
         self.notify(f"{category_name} added successfully!", markup=False)
 
     @staticmethod

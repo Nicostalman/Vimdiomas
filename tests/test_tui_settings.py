@@ -383,8 +383,7 @@ async def test_adding_italian_writes_the_folder_and_the_config(config):
         await _press_add(pilot)
 
         tree = config.tree_root("Italian")
-        assert (tree / "Vocabulary").is_dir()
-        assert (tree / "Grammar").is_dir()
+        assert tree.is_dir()
         assert load_config().language("Italian") is not None
         assert [entry.name for entry in load_config().languages] == [
             "Chinese",
@@ -486,7 +485,7 @@ async def test_an_existing_tree_folder_is_adopted_untouched(config):
         await _press_add(pilot)
 
         assert note.read_text() == "# Cibo\n"
-        assert (tree / "Grammar").is_dir()
+        assert sorted(p.name for p in tree.iterdir()) == ["Vocabulary"]
         assert pilot.app.config.language("Italian") is not None
 
 

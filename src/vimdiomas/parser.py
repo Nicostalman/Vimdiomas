@@ -1,7 +1,7 @@
 import shlex
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Category, Deck, Entry, Subtitle, Warning
+from vimdiomas.models import Category, Deck, Entry, Subtitle, Warning, split_category_heading
 
 
 def _split_tags_line(line: str) -> list[str] | None:
@@ -20,19 +20,17 @@ def _split_tags_line(line: str) -> list[str] | None:
         return None
 
 
-def parse(
-    text: str, filename_stem: str, *, kind: LanguageKind, grammar: bool = False
-) -> tuple[Deck, list[Warning]]:
+def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, list[Warning]]:
     """Parse `text` into a `Deck`. `kind` decides what an entry row is
     (Sprint 6 M6): `word<TAB>reading<TAB>translation` for a kind with a
     reading, `word<TAB>translation` for one without. It is required, with no
     default, for the reason the compiler's is: a silent Chinese default is the
-    hardcoding Sprint 6 M5 removed. `grammar=True` (Sprint 5 M5) additionally
-    recognises a `### ` line, inside a category and outside `## Tags`, as a
-    `Subtitle` heading — the third level below a category and above its
-    triads. With `grammar=False` (the default, and every vocabulary file's
-    behaviour, unchanged), a `### ` line is just another unrecognized line,
-    exactly as before this milestone.
+    hardcoding Sprint 6 M5 removed.
+
+    A `## Name [grammar]` heading opens a grammar category, any other `## `
+    heading a vocabulary one. Inside a grammar category a `### ` line is a
+    `Subtitle` heading, the third level below the category and above its
+    entries; anywhere else it is an unrecognized line.
 
     The warnings are the file's deviations from the format `writer.write`
     produces, and they are *reported* only where the deviation is lossy — the
@@ -90,7 +88,7 @@ def parse(
             continue
 
         if stripped.startswith("## "):
-            name = stripped[3:].strip()
+            name, grammar = split_category_heading(stripped[3:].strip())
             if any(category.name == name for category in deck.categories):
                 # Both headings render, so nothing is lost in the PDF — but
                 # the app lists the name twice in its tree and a create writes
@@ -100,17 +98,17 @@ def parse(
                 warnings.append(
                     Warning(line_number, f"category '{name}' appears more than once", raw_line)
                 )
-            current_category = Category(name=name)
+            current_category = Category(name=name, grammar=grammar)
             deck.categories.append(current_category)
             current_subtitle = None
             in_tags_section = False
             last_entry = None
             continue
 
-        if grammar and stripped.startswith("### "):
-            if in_tags_section or current_category is None:
-                # A subtitle only exists under a category; outside one (or
-                # inside ## Tags) it's dropped like any other stray line.
+        if stripped.startswith("### "):
+            if in_tags_section or current_category is None or not current_category.grammar:
+                # A subtitle only exists under a grammar category; anywhere
+                # else it's dropped like any other stray line.
                 warnings.append(Warning(line_number, "unrecognized line", raw_line))
             else:
                 name = stripped[4:].strip()

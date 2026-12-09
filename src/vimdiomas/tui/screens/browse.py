@@ -388,4 +388,4 @@ class BrowseScreen(PanelScreen):
             open_pdf(self.tree_root / event.option_id)
             return
         hit = self._content_hits[int(event.option_id)]
-        open_source_pdf(self.app, hit.source, tree_root=self.tree_root, kind=self.kind)
+        open_source_pdf(self.app, hit.source, kind=self.kind)

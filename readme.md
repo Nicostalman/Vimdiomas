@@ -21,6 +21,29 @@ Use tab to cycle through buttons.
 
 Create a file or directory in "Inspect tree". Add vocabulary in "Enter vocabulary".
 
+## Vocabulary and grammar
+
+A file is split into categories, and each category is either vocabulary or grammar. You choose the type when you create the category in "Enter vocabulary".
+
+- **Vocabulary** categories print as a table: word, reading, translation.
+- **Grammar** categories print each entry with the reading over the word and the translation below it. They can also be split into subtitles.
+
+One file can hold both. In the markdown, a grammar category is marked with `[grammar]` at the end of its heading. The marker doesn't appear in the PDF:
+
+```markdown
+# Unit 6
+
+## Seasons
+
+夏天	xia4tian1	summer
+
+## Expressing distance [grammar]
+
+### Questions
+
+你家离公园远不远？	ni3jia1li2gong1yuan2yuan3bu4yuan3？	Is your house far from the park?
+```
+
 ## Installing
 
 Vimdiomas runs on **macOS** and **Arch Linux**. Before you start, have the tools listed under [Dependencies](#dependencies) below, at least Python 3.14+ and git. The first-run wizard checks the rest.

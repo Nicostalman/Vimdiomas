@@ -14,7 +14,7 @@ from vimdiomas.languages import LanguageKind
 from vimdiomas.models import Category, Deck, Entry, Warning
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import display_reading, is_hanzi, to_tone_mark_syllables
-from vimdiomas.store import SourceReadError, is_grammar, read_source
+from vimdiomas.store import SourceReadError, read_source
 
 # Staleness cache for compile_all: maps each source .md's absolute path to a
 # stamp of what the renderer produced for it last time (see _stamp_for).
@@ -345,16 +345,15 @@ def render_markdown(
     deck: Deck,
     *,
     kind: LanguageKind,
-    grammar: bool = False,
     unsupported: list[str] | None = None,
 ) -> str:
-    """Render a Deck to intermediate markdown. Vocabulary decks (`grammar=
-    False`) get tone-marked pinyin in 3-column tables. Grammar decks
-    (`grammar=True`, M6) get stacked hanzi/pinyin/translation triads instead.
-    A category's subtitles (Sprint 5 M5, grammar files only — a vocabulary
-    deck never has any) each render as a `### ` heading below the category's
-    own entries, with their own table if they have entries; an empty
-    subtitle is a bare heading, same as an empty category.
+    """Render a Deck to intermediate markdown, choosing the layout per
+    category. A vocabulary category (and the uncategorized entries) gets
+    tone-marked pinyin in 3-column tables; a grammar category gets stacked
+    hanzi/pinyin/translation units instead. A grammar category's subtitles
+    each render as a `### ` heading below the category's own entries, with
+    their own block if they have entries; an empty subtitle is a bare
+    heading, same as an empty category.
 
     Headings and the title are markdown-escaped, entry text LaTeX-escaped
     (Sprint 6 M3): a heading stays markdown so its level remains pandoc's
@@ -364,28 +363,28 @@ def render_markdown(
     `kind` (Sprint 6 M5) is required, with no default. A kind with a reading
     gets the tables above; one without gets the same layouts minus the
     pinyin (M6)."""
-    render_group = _render_grammar_table if grammar else _render_table
 
-    def render_entries(entries: list[Entry]) -> list[str]:
+    def render_entries(entries: list[Entry], grammar: bool) -> list[str]:
+        render_group = _render_grammar_table if grammar else _render_table
         return render_group(entries, kind, unsupported)
 
     lines = ["---", f"title: {_yaml_title(deck.title)}", "---", ""]
 
     if deck.uncategorized:
-        lines.extend(render_entries(deck.uncategorized))
+        lines.extend(render_entries(deck.uncategorized, grammar=False))
         lines.append("")
 
     for category in deck.categories:
         lines.append(f"## {_escape_markdown(category.name)}")
         lines.append("")
         if category.entries:
-            lines.extend(render_entries(category.entries))
+            lines.extend(render_entries(category.entries, category.grammar))
             lines.append("")
         for subtitle in category.subtitles:
             lines.append(f"### {_escape_markdown(subtitle.name)}")
             lines.append("")
             if subtitle.entries:
-                lines.extend(render_entries(subtitle.entries))
+                lines.extend(render_entries(subtitle.entries, category.grammar))
                 lines.append("")
 
     return "\n".join(lines)
@@ -405,15 +404,13 @@ class Render:
     warnings: list[Warning] = field(default_factory=list)
 
 
-def render_source(source_path: Path, *, kind: LanguageKind, grammar: bool = False) -> Render:
+def render_source(source_path: Path, *, kind: LanguageKind) -> Render:
     """Parse and render one source file, and stamp the result. Computed once
     per file per run: `compile_all` needs it for the skip decision and hands
     it on to `compile_file` rather than rendering twice."""
-    deck, warnings = parse(
-        read_source(source_path), source_path.stem, kind=kind, grammar=grammar
-    )
+    deck, warnings = parse(read_source(source_path), source_path.stem, kind=kind)
     unsupported: list[str] = []
-    markdown = render_markdown(deck, kind=kind, grammar=grammar, unsupported=unsupported)
+    markdown = render_markdown(deck, kind=kind, unsupported=unsupported)
     return Render(
         markdown, _stamp_for(markdown, _template_bytes(), kind), unsupported, warnings
     )
@@ -448,15 +445,11 @@ def compile_file(
     notebook_path: Path,
     *,
     kind: LanguageKind,
-    grammar: bool = False,
     cache: dict[str, str] | None = None,
     render: Render | None = None,
 ) -> None:
     """Compile a single source .md file to a PDF at notebook_path, and record
     in the staleness cache what it rendered.
-
-    `grammar=True` (Sprint 5 M5) parses `###` lines as subtitles; every
-    caller that knows the file's path decides this via `store.is_grammar`.
 
     Recording lives here, not in `compile_all` (Sprint 6 M3, #11): this is
     the one function that produces a PDF, so no path can write one without
@@ -466,7 +459,7 @@ def compile_file(
     raises before recording anything, so the next run retries it.
     """
     if render is None:
-        render = render_source(source_path, kind=kind, grammar=grammar)
+        render = render_source(source_path, kind=kind)
     _run_pandoc(render.markdown, notebook_path, kind)
     if cache is not None:
         cache[str(source_path)] = render.stamp
@@ -607,12 +600,11 @@ def compile_all(tree_root: Path, *, kind: LanguageKind, force: bool = False) -> 
     try:
         for source_path in sorted(tree_root.rglob("*.md")):
             notebook_path = notebook_path_for(source_path)
-            grammar = is_grammar(source_path, tree_root)
             # A source that can't be read is a failure of that file alone: no
             # warnings (it can't be parsed), and its cache entry is left as
             # it is, so a stamp earned before it went bad is kept.
             try:
-                render = render_source(source_path, kind=kind, grammar=grammar)
+                render = render_source(source_path, kind=kind)
             except SourceReadError as exc:
                 report.failed.append(CompileFailure(source_path, failure_message(exc)))
                 continue
@@ -636,7 +628,6 @@ def compile_all(tree_root: Path, *, kind: LanguageKind, force: bool = False) -> 
                     source_path,
                     notebook_path,
                     kind=kind,
-                    grammar=grammar,
                     cache=cache,
                     render=render,
                 )
