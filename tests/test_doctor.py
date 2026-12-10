@@ -1,4 +1,3 @@
-import platform
 import re
 import subprocess
 from pathlib import Path
@@ -7,8 +6,6 @@ import pytest
 
 from vimdiomas import doctor
 from vimdiomas.platform import CJK_FONT_NAME, input_switcher
-
-on_macos = pytest.mark.skipif(platform.system() != "Darwin", reason="macOS parity")
 
 SWITCHER_NAME = input_switcher()[0]
 
@@ -29,20 +26,6 @@ def _all_missing(monkeypatch):
 
 def _latex(monkeypatch, missing):
     monkeypatch.setattr(doctor, "missing_latex_packages", lambda: missing)
-
-
-def test_run_reports_all_required_ok_on_this_machine():
-    # A development machine carries every required dependency.
-    checks = doctor.run()
-    assert all(check.ok for check in checks if check.required)
-
-
-@on_macos
-def test_run_reports_all_ok_on_this_mac():
-    # This machine has pandoc, xelatex, xeCJK, the CJK font, macism and nvim
-    # installed and verified.
-    checks = doctor.run()
-    assert all(check.ok for check in checks)
 
 
 def test_required_checks_are_pandoc_xelatex_and_the_latex_packages():

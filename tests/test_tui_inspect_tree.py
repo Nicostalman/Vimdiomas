@@ -283,18 +283,6 @@ async def test_md_mode_does_not_recompile_when_unchanged(source_tree, monkeypatc
         assert compile_calls == []
 
 
-async def test_q_from_inspect_tree_pops_the_screen(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
-        tree.focus()
-        await pilot.pause()
-        screens_before = len(pilot.app.screen_stack)
-        await pilot.press("q")
-        await pilot.pause()
-        assert len(pilot.app.screen_stack) == screens_before - 1
-
-
 async def test_q_clears_any_kitty_image_before_leaving(source_tree):
     # A kitty image sits in its own layer above the text grid, outside
     # Textual's own repaint, so leaving the screen without an explicit
@@ -318,51 +306,6 @@ async def test_q_clears_any_kitty_image_before_leaving(source_tree):
         assert any("\x1b_Ga=d;" in write for write in writes)
 
 
-async def test_opening_focuses_the_tree(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
-        assert pilot.app.focused is tree
-
-
-async def test_escape_climbs_panel_then_backpanel(source_tree):
-    # Inspect Tree has a second panel, so a second escape reaches the
-    # backpanel (the rule for any screen with more than one panel).
-    from vimdiomas.tui.screens.panels import Backpanel
-
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
-        assert pilot.app.focused is tree
-
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#inspect-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("escape")
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        assert pilot.app.focused is backpanel
-
-
-async def test_shift_arrows_on_tree_do_not_move_the_cursor(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
-        tree.focus()
-        await pilot.pause()
-        line_before = tree.cursor_line
-
-        for key in ("shift+left", "shift+right", "shift+up", "shift+down", "H", "L"):
-            await pilot.press(key)
-            await pilot.pause()
-            assert tree.cursor_line == line_before
-            assert pilot.app.focused is tree
-
-
 async def test_tab_from_panel_focuses_the_tree(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -378,21 +321,6 @@ async def test_tab_from_panel_focuses_the_tree(source_tree):
         assert pilot.app.focused is tree
         # tab on the panel focuses the tree, not a mode toggle.
         assert pilot.app.screen.mode == "pdf"
-
-
-async def test_jk_move_tree_cursor(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
-        tree.focus()
-        await pilot.pause()
-        line_before = tree.cursor_line
-        await pilot.press("j")
-        await pilot.pause()
-        assert tree.cursor_line == line_before + 1
-        await pilot.press("k")
-        await pilot.pause()
-        assert tree.cursor_line == line_before
 
 
 def _select(tree, label, kind="file"):

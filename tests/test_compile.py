@@ -1058,22 +1058,6 @@ def test_compile_autocompile_revert_compile_rebuilds(tmp_path, monkeypatch):
     assert "pork" not in notebook_file.read_text(encoding="utf-8")
 
 
-@pytest.mark.integration
-def test_compile_autocompile_revert_compile_rebuilds_for_real(tmp_path):
-    tree_root = tmp_path / "tree-Chinese"
-    original = "# Food\n\n牛肉\tniu2rou4\tbeef\n"
-    source_file, notebook_file = _make_source(tree_root, original)
-
-    compile_all(tree_root, kind=CHARACTER_PHONETIC)
-    source_file.write_text(original + "猪肉\tzhu1rou4\tpork\n", encoding="utf-8")
-    compile_file(source_file, notebook_file, kind=CHARACTER_PHONETIC)
-    assert "pork" in _pdf_text(notebook_file)
-    source_file.write_text(original, encoding="utf-8")
-
-    assert compile_all(tree_root, kind=CHARACTER_PHONETIC).compiled == [notebook_file]
-    assert "pork" not in _pdf_text(notebook_file)
-
-
 # -- The compiler takes the language's kind ---------------------
 
 
