@@ -3,9 +3,9 @@
 The README's install stops one step short of a usable command: a `git clone`
 plus a virtualenv gives you `<clone>/.venv/bin/vimdiomas`, not `vimdiomas`. The
 installation wizard's last step closes that gap by symlinking the running
-console script into the platform layer's user-bin directory (Sprint 4 M7).
+console script into the platform layer's user-bin directory.
 
-Two rules shape everything here, both from the milestone's spec:
+Two rules shape everything here:
 
 - **The shell config is only ever appended to, never rewritten.** A shell
   that doesn't have the bin directory on `PATH` gets exactly one line added
@@ -198,8 +198,7 @@ def shell_config_path() -> Path:
     """The shell config file to tell the user to edit.
 
     Named from `$SHELL`, falling back to the platform's default login
-    shell's config — `~/.zshrc` on macOS, `~/.bashrc` on Linux (Sprint 5
-    M7's D6).
+    shell's config — `~/.zshrc` on macOS, `~/.bashrc` on Linux.
     """
     shell = Path(os.environ.get("SHELL", "")).name
     names = {

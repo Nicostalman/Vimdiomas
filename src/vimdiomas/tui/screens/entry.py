@@ -50,7 +50,7 @@ VALID_TARGET_KINDS = {"category", "uncategorized", "new_category"}
 
 # `parser.py` reserves the literal heading `## Tags` and nothing else, so a
 # category by this exact name would write a heading the parser reads back as
-# the file's tag block instead (Sprint 6 M1, #8). Matched case-sensitively for
+# the file's tag block instead. Matched case-sensitively for
 # the same reason: `## tags` parses as an ordinary category and works, so
 # refusing it would reject a name that isn't broken.
 RESERVED_CATEGORY_NAMES = {"Tags"}
@@ -71,7 +71,7 @@ FIELD_ORDER = [
 ]
 
 # The reading (pinyin, for Chinese) is auto-filled from the word and only
-# reached with the mouse (Sprint 8 M6): it never takes part in tab navigation
+# reached with the mouse: it never takes part in tab navigation
 # between fields.
 TAB_SKIP_IDS = {"reading"}
 
@@ -88,7 +88,7 @@ class WordInput(TextField):
     Which sources it switches between comes from the config, read off the
     screen's own `NotebookConfig` at focus/blur time rather than captured at
     construction — so a change made in Settings › Input methods takes effect
-    without relaunching (Sprint 4 M6). An unconfigured language switches
+    without relaunching. An unconfigured language switches
     nothing; see `input_method.switch_to`.
 
     In effect on macOS and Linux only (input_method.py no-ops elsewhere).
@@ -220,7 +220,7 @@ class EntryScreen(PanelScreen):
         self._active_target: NodeData | None = None
         self._dirty_files: set[Path] = set()
         # The last reading guessed from the word; `_is_hand_edit` compares
-        # the field against it (Sprint 8 M6).
+        # the field against it.
         self._last_guess = ""
 
     def on_unmount(self) -> None:
@@ -310,7 +310,7 @@ class EntryScreen(PanelScreen):
     def _read_deck(self, target: NodeData) -> Deck | None:
         """The target's file, freshly parsed. A file that can't be read is
         reported and gives `None`: every caller stops there, writes nothing
-        and leaves the form as it is (Sprint 8 M4)."""
+        and leaves the form as it is."""
         try:
             text = read_source(target.file_path)
         except SourceReadError as exc:
@@ -373,7 +373,7 @@ class EntryScreen(PanelScreen):
     @on(Input.Changed, "#word")
     def _on_word_changed(self, event: Input.Changed) -> None:
         # The field's live value, not `event.value`: `TextField` sanitises
-        # control characters out of its own value (Sprint 6 M1, #15), so
+        # control characters out of its own value, so
         # reading the widget makes this handler independent of which `Changed`
         # arrives first rather than able to guess a reading off a raw paste.
         guess_reading = self.config.kind.guess_reading
@@ -399,7 +399,7 @@ class EntryScreen(PanelScreen):
 
     def _reading_to_store(self, word: str) -> str | None:
         """The reading to save with `word`. A hand edit is normalised and
-        checked first (Sprint 8 M6); one that fails is reported, the field
+        checked first; one that fails is reported, the field
         takes focus, and this gives `None`: the caller writes nothing and
         leaves the form as it is."""
         reading = self._read_reading()
@@ -558,8 +558,9 @@ class EntryScreen(PanelScreen):
 
         existing_node = self._existing_category_leaf(parent, category_name)
         if existing_node is not None:
-            # A second `## Food` would be a heading nothing can ever reach
-            # (Sprint 6 M1, #18), so the one already there is selected instead
+            # A second `## Food` would be a heading nothing can
+            # ever reach, so the one already there is selected
+            # instead
             # and nothing is written. It keeps the type it has: the type field
             # only applies to a category this creates.
             self._select_category_leaf(

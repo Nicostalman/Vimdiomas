@@ -139,7 +139,7 @@ async def test_opening_focuses_the_list(config):
 
 
 async def test_escape_on_the_list_does_nothing(config):
-    # Dev feedback, hands-on: a menu has nothing to gain by climbing to the
+    # A menu has nothing to gain by climbing to the
     # backpanel, so escape leaves focus on the list — unlike Browse, which
     # has a real panel and does climb.
     app = VimdiomasApp(config)
@@ -165,7 +165,7 @@ async def test_shift_hjkl_do_nothing(config):
             assert pilot.app.focused is option_list
 
 
-# -- Sprint 6 M4: one Compile, and the legend ------------------------------
+# -- One Compile, and the legend ------------------------------
 
 
 async def test_notebook_menu_legend_follows_the_highlight(config):
@@ -222,7 +222,7 @@ async def test_menu_compile_picks_up_an_edit_made_outside_the_app(
         assert await _compile(pilot) == "Everything is up to date."
 
 
-# -- Sprint 6 M2 · #12: a compile failure is reported, not fatal -----------
+# -- A compile failure is reported, not fatal -----------
 
 
 async def test_compile_with_a_failing_file_reports_it_and_stays_up(config, monkeypatch):
@@ -340,7 +340,7 @@ async def test_opening_a_notebook_menu_recreates_a_missing_tree(tmp_path):
 async def test_compile_in_one_notebook_touches_only_that_notebooks_tree(tmp_path, monkeypatch):
     """With two languages configured, a notebook menu's Compile builds that
     language's tree alone — it neither parses nor compiles the other's, and
-    gives its own kind (Sprint 6 M6)."""
+    gives its own kind."""
     import vimdiomas.compile as compile_module
     from vimdiomas.languages import ALPHABETICAL
 
@@ -383,7 +383,7 @@ async def test_compile_in_one_notebook_touches_only_that_notebooks_tree(tmp_path
     assert not (chinese / "Food.pdf").exists()
 
 
-# -- Sprint 6 M9: several warnings for one file are grouped under it --------
+# -- Several warnings for one file are grouped under it --------
 
 
 def test_compile_summary_groups_a_files_warnings_under_one_path():

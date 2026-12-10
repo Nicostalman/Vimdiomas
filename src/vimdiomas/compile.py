@@ -22,8 +22,8 @@ from vimdiomas.store import SourceReadError, read_source
 # makes deleting this file always safe.
 CACHE_PATH = Path.home() / ".cache" / "vimdiomas" / "compile_cache.json"
 
-# How much of a failed compile's stderr is kept for the user (Sprint 6 M2,
-# #12). xelatex's useful part — the `! ...` error and the line it points at —
+# How much of a failed compile's stderr is kept for the user. xelatex's
+# useful part — the `! ...` error and the line it points at —
 # is at the end; the whole log is hundreds of lines.
 STDERR_TAIL_LINES = 10
 
@@ -44,8 +44,8 @@ GRAMMAR_EXPLANATION_GAP = "1em"
 SECTION_RULE = r"\par\vspace{1.5em}\hrule\vspace{1.5em}"
 
 # A vocabulary table's last column (translation and note) wraps inside its own
-# width, whatever the other columns leave (Sprint 8 M5). A row is an
-# *exception* (Sprint 6 M6, every kind), set across the full text width and
+# width, whatever the other columns leave. A row is an
+# *exception* (in every kind), set across the full text width and
 # wrapped with its continuation lines indented, only when its word or reading
 # would crowd the others: the aligned first column is as wide as its longest
 # word, so one long German compound would otherwise push every translation to
@@ -80,7 +80,7 @@ _LATEX_SPECIAL_RE = re.compile("[" + re.escape("".join(_LATEX_ESCAPES)) + "]")
 
 
 def _escape(cell: str) -> str:
-    """Entry text to raw LaTeX, in one pass (Sprint 6 M3, #10): a
+    """Entry text to raw LaTeX, in one pass: a
     replacement is never fed back through a later one, so `a\\b` is
     `a\\textbackslash{}b` and not `a\\textbackslash\\{\\}b`."""
     return _LATEX_SPECIAL_RE.sub(lambda match: _LATEX_ESCAPES[match.group()], cell)
@@ -92,7 +92,7 @@ _OPENS_A_QUOTE_AFTER = "([{<-–—/"
 
 
 def _curl_quotes(text: str) -> str:
-    """A straight `"` in entry text to a curly one (Sprint 7 M2): `“` at the
+    """A straight `"` in entry text to a curly one: `“` at the
     start of the field or after whitespace or an opening bracket or dash,
     `”` anywhere else. Entry text is raw LaTeX, where TeX turns every `"`
     into `”`, so an opening quote came out closed.
@@ -138,7 +138,7 @@ _MARKDOWN_SPECIAL_RE = re.compile(
 
 
 def _escape_markdown(text: str) -> str:
-    """A name the user chose, to literal markdown text (Sprint 6 M3, #13):
+    """A name the user chose, to literal markdown text:
     backslash before every ASCII punctuation character pandoc could read as
     markup — `{#id}`, a trailing `#`, `*`, `_`, `$`, `\\`. A backslash before
     ASCII punctuation is always a literal escape in pandoc's markdown, so the
@@ -150,13 +150,14 @@ _CONTROL_RE = re.compile(r"[\x00-\x1f\x7f]")
 
 # A title YAML and markdown both read as itself, emitted unquoted so that
 # ordinary files' intermediate markdown — and so their stamps — are what they
-# were before #5's fix: letters and single spaces, and not a YAML keyword.
+# were before quoting was fixed: letters and single spaces, and not a YAML
+# keyword.
 _PLAIN_TITLE_RE = re.compile(r"[^\W\d_]+(?: [^\W\d_]+)*")
 _YAML_KEYWORDS = {"true", "false", "null", "yes", "no", "on", "off", "y", "n"}
 
 
 def _yaml_title(title: str) -> str:
-    """The deck title as a YAML scalar (Sprint 6 M3, #5), so `Food: fruit`
+    """The deck title as a YAML scalar, so `Food: fruit`
     and `Food # drink` are a title and not a mapping or a comment.
 
     Anything but a plain title is double-quoted, markdown-escaped *first*:
@@ -175,7 +176,7 @@ def _pair_hanzi_pinyin(
 ) -> list[tuple[str, str]]:
     """Pair each character of `hanzi` with its pinyin syllable, in order: a
     non-hanzi character (or one reached after the syllables run out) pairs
-    with `""` (M6) — the rule behind `...` getting no pinyin underneath."""
+    with `""` — the rule behind `...` getting no pinyin underneath."""
     syllables = iter(to_tone_mark_syllables(pinyin, unsupported=unsupported))
     pairs = []
     for ch in hanzi:
@@ -200,8 +201,8 @@ def _exception_rows(widths: list[list[float]]) -> set[int]:
     drag every other row's second column along; and then, for as long as the
     aligned rows' word and reading leave the translation column narrower than
     `MIN_GLOSS_EM`, the row whose removal narrows them most is made one too.
-    The translation itself never makes an exception: it wraps in its column
-    (Sprint 8 M5). Only the row holding a column's widest cell can narrow
+    The translation itself never makes an exception: it wraps in its
+    column. Only the row holding a column's widest cell can narrow
     the table, so only those are tried.
     """
     if not widths:
@@ -239,10 +240,10 @@ def _render_table(
     own markdown-table-to-longtable conversion isn't reliably controllable.
 
     A kind with a reading has three columns (word, reading, translation), one
-    without has two: the same table minus the reading column (Sprint 6 M6).
+    without has two: the same table minus the reading column.
     The translation column wraps, at whatever width the others leave, which
-    the block measures with `\\FitColumn` before the table starts (Sprint 8
-    M5). A row whose word or reading is too wide for them
+    the block measures with `\\FitColumn` before the table starts. A row
+    whose word or reading is too wide for them
     (`_exception_rows`) is one cell across every column instead, wrapping
     with a hanging indent."""
     columns = 3 if kind.has_reading else 2
@@ -312,12 +313,12 @@ def _render_table(
 def _render_grammar_table(
     entries: list[Entry], kind: LanguageKind, unsupported: list[str] | None = None
 ) -> list[str]:
-    """Render entries as stacked hanzi/pinyin/translation(/note) units (M6):
+    """Render entries as stacked hanzi/pinyin/translation(/note) units:
     a run of `\\HanziPinyin` calls, then the translation, then the note on
     its own line if any — a small gap after the pinyin, a large one after
     the entry's last line. A kind with no reading has nothing to stack, so
     its head line is the word alone, through `\\GrammarWord`; the gap after
-    it plays the pinyin's role (Sprint 6 M6).
+    it plays the pinyin's role.
 
     Unlike `_render_table`'s `longtable` (immune to paragraph indentation),
     this whole block is one LaTeX paragraph (line breaks via `\\\\`, no blank
@@ -411,14 +412,14 @@ def render_markdown(
     When a file has both, a horizontal rule like the title's separates them
     (`SECTION_RULE`); a file with only one has none.
 
-    Headings and the title are markdown-escaped, entry text LaTeX-escaped
-    (Sprint 6 M3): a heading stays markdown so its level remains pandoc's
+    Headings and the title are markdown-escaped, entry text LaTeX-escaped:
+    a heading stays markdown so its level remains pandoc's
     and the template's decision. A pinyin syllable with nothing to carry
-    its tone is appended to `unsupported`, when given (#4).
+    its tone is appended to `unsupported`, when given.
 
-    `kind` (Sprint 6 M5) is required, with no default. A kind with a reading
+    `kind` is required, with no default. A kind with a reading
     gets the tables above; one without gets the same layouts minus the
-    pinyin (M6)."""
+    pinyin."""
     lines = ["---", f"title: {_yaml_title(deck.title)}", "---", ""]
 
     if deck.uncategorized:
@@ -450,12 +451,12 @@ def render_markdown(
 class Render:
     """What the renderer produces for one source file: the intermediate
     markdown, its staleness stamp, and any pinyin syllables it could not
-    tone-mark (Sprint 6 M3)."""
+    tone-mark."""
 
     markdown: str
     stamp: str
     unsupported: list[str]
-    # What the file holds that the app would not have written (Sprint 6 M9).
+    # What the file holds that the app would not have written.
     # Reported on every Compile, and never a reason not to compile.
     warnings: list[Warning] = field(default_factory=list)
 
@@ -507,7 +508,7 @@ def compile_file(
     """Compile a single source .md file to a PDF at notebook_path, and record
     in the staleness cache what it rendered.
 
-    Recording lives here, not in `compile_all` (Sprint 6 M3, #11): this is
+    Recording lives here, not in `compile_all`: this is
     the one function that produces a PDF, so no path can write one without
     its stamp. Given a `cache` (by `compile_all`, which saves once per run)
     the stamp goes into that dict; given none (autocompile, Inspect Tree),
@@ -545,7 +546,7 @@ def _save_cache(cache: dict[str, str]) -> None:
 def forget_tree(tree_root: Path) -> None:
     """Drop the staleness-cache entries of every source under `tree_root`.
 
-    Called once a language's folder has been deleted (Sprint 6 M8): the cache
+    Called once a language's folder has been deleted: the cache
     is keyed by absolute source path, so those entries would never match
     again. Saves only if something was dropped. Keys compare as path
     components, so `tree-Chinese2` is not under `tree-Chinese`.
@@ -570,7 +571,7 @@ def _stamp_for(markdown: str, template_bytes: bytes, kind: LanguageKind) -> str:
     intermediate markdown, the template's own bytes, and the kind's CJK font
     name (also passed to the template, but not part of its bytes; empty for a
     kind with none). This is what makes a template edit or a font change
-    (M3, M6) count as a renderer change, not just a Python one."""
+    count as a renderer change, not just a Python one."""
     return hashlib.sha256(
         markdown.encode("utf-8") + template_bytes + (kind.cjk_font or "").encode("utf-8")
     ).hexdigest()
@@ -587,7 +588,7 @@ class CompileFailure:
 @dataclass
 class CompileWarning:
     """Something in a file the renderer printed as best it could, rather
-    than as written (Sprint 6 M3, #4): today, only pinyin with no letter to
+    than as written: today, only pinyin with no letter to
     carry its tone. The file still compiles."""
 
     source: Path
@@ -596,9 +597,9 @@ class CompileWarning:
 
 @dataclass
 class CompileReport:
-    """What a `compile_all` run did (Sprint 6 M2, #12): the PDFs it wrote and
+    """What a `compile_all` run did: the PDFs it wrote and
     the sources it could not compile. A failure is per file — it never stops
-    the rest of the run. `warnings` (M3) covers every file in the tree,
+    the rest of the run. `warnings` covers every file in the tree,
     rebuilt or not: they describe the source, not the run."""
 
     compiled: list[Path] = field(default_factory=list)
@@ -624,7 +625,7 @@ def unsupported_message(syllables: list[str]) -> str:
 
 
 def parse_warning_message(warning: Warning) -> str:
-    """One parse warning for the Compile report and the CLI (Sprint 6 M9):
+    """One parse warning for the Compile report and the CLI:
     `line N: message`, then the offending line indented beneath it, the shape
     Inspect Tree's preview uses.
 
@@ -666,7 +667,7 @@ def compile_all(tree_root: Path, *, kind: LanguageKind, force: bool = False) -> 
                 continue
             # Reported for every file, rebuilt or skipped (M3's rule): a
             # warning describes the source, not the run, so one shown only on
-            # a rebuild would never be seen again (M9).
+            # a rebuild would never be seen again.
             for warning in render.warnings:
                 report.warnings.append(
                     CompileWarning(source_path, parse_warning_message(warning))

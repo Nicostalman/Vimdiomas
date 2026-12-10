@@ -61,7 +61,7 @@ class MainMenuScreen(MenuScreen):
     def _notebook_config(self) -> NotebookConfig:
         # Rebuilt per screen push rather than cached, so a change made in
         # Settings › Input methods reaches the next Entry screen without a
-        # relaunch (Sprint 4 M6).
+        # relaunch.
         entry = self.app.config.language(self.language)
         return NotebookConfig(
             tree_root=self.app.config.tree_root(self.language),
@@ -79,7 +79,7 @@ class MainMenuScreen(MenuScreen):
         self.app.push_screen(BrowseScreen(config.tree_root, kind=config.kind))
 
     def _compile(self) -> None:
-        # Never forced: a forced rebuild is `vimdiomas compile --force` (Sprint 6 M4).
+        # Never forced: a forced rebuild is `vimdiomas compile --force`.
         config = self._notebook_config()
         report = compile_all(config.tree_root, kind=config.kind, force=False)
         # Literal: the paths are the user's, and the error tail is LaTeX.
@@ -93,8 +93,8 @@ class MainMenuScreen(MenuScreen):
 def compile_summary(report: CompileReport) -> str:
     """What a Compile did, for its results screen: the PDFs written, then —
     if any file failed — each failed source with the tail of its error,
-    indented below it (Sprint 6 M2, #12), then any file that compiled with a
-    warning, the warning indented below it the same way (M3, #4)."""
+    indented below it, then any file that compiled with a
+    warning, the warning indented below it the same way."""
     blocks = []
     if not report.compiled and not report.failed:
         blocks.append("Everything is up to date.")
@@ -108,7 +108,7 @@ def compile_summary(report: CompileReport) -> str:
         blocks.append("Failed:\n" + "\n".join(failures))
     if report.warnings:
         # Grouped by file: a hand-edited file can earn several warnings, and
-        # one path line each would repeat the path (Sprint 6 M9). Every line
+        # one path line each would repeat the path. Every line
         # of a message is indented, as the failures above are.
         by_source: dict[Path, list[str]] = {}
         for warning in report.warnings:

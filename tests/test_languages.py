@@ -128,7 +128,7 @@ def test_preselect_language_picks_the_layout_of_the_language():
 
 
 def test_no_code_names_a_language_beyond_the_registry_and_the_platform_tables():
-    """Adding Italian is a registry entry (Sprint 6 M7): no executable string
+    """Adding Italian is a registry entry: no executable string
     elsewhere in the package names Italian, French, English or Spanish."""
     import ast
     from pathlib import Path

@@ -109,13 +109,13 @@ def test_fuzzy_word_start_bonus():
     assert fuzzy("o", ["Toy", "Ox"]) == ["Ox", "Toy"]
 
 
-# -- Sprint 6 M1 · #2/#3: one bad line can't lock the whole tree -----------
+# -- One bad line can't lock the whole tree -----------
 
 
 def test_walk_survives_every_bad_line_in_the_data_integrity_tier(tmp_path):
     """Both tree screens parse every file to build themselves, so a row the
     parser choked on locked the user out of the entire tree — not just the
-    one file. Every bad input this milestone covers has to come back as a
+    one file. Every bad input here has to come back as a
     tree, not an exception."""
     vocab = tmp_path / "Vocabulary"
     vocab.mkdir()
@@ -135,7 +135,7 @@ def test_walk_survives_every_bad_line_in_the_data_integrity_tier(tmp_path):
     assert bad_tags.categories == ["Food"]
 
 
-# -- Sprint 6 M2 · #14: a name prompt cannot write outside the tree --------
+# -- A name prompt cannot write outside the tree --------
 
 
 @pytest.mark.parametrize("name", ["Food", "Asking for directions", "[b]x", "Café", "a.b", "..x"])
@@ -157,7 +157,7 @@ def test_validate_name_refuses_what_is_not_a_plain_child(name):
 
 def test_walk_of_a_german_tree_sees_uncategorized_two_column_rows(tmp_path):
     """`has_uncategorized` depends on rows being recognised, so `walk` needs
-    the kind for a correct answer (Sprint 6 M6)."""
+    the kind for a correct answer."""
     vocab = tmp_path / "Vocabulary"
     vocab.mkdir()
     (vocab / "Loose.md").write_text("# Loose\n\nHaus\thouse\n", encoding="utf-8")
@@ -169,7 +169,7 @@ def test_walk_of_a_german_tree_sees_uncategorized_two_column_rows(tmp_path):
     assert chinese.dirs[0].files[0].has_uncategorized is False
 
 
-# -- Sprint 6 M6: a notebook's folders are created ---------------------------
+# -- A notebook's folders are created ---------------------------
 
 
 def test_ensure_tree_creates_the_tree_and_nothing_inside_it(tmp_path):
@@ -190,7 +190,7 @@ def test_ensure_tree_leaves_an_existing_tree_as_it_is(tmp_path):
     assert (tmp_path / "Vocabulary" / "Essen.md").read_text(encoding="utf-8") == "# Essen\n"
 
 
-# -- Sprint 6 M9: a file's warnings travel on its tree node -----------------
+# -- A file's warnings travel on its tree node -----------------
 
 
 def _file(tree, dirname, stem):
@@ -309,7 +309,7 @@ def test_fold(text, expected):
         ("lv4", "lu"),
         ("Xi'an", "xian"),
         ("3", ""),
-        ("xiao3/zhong1/da4hao4", "xiaozhongdahao"),  # Sprint 8 M5
+        ("xiao3/zhong1/da4hao4", "xiaozhongdahao"),
         ("xiǎo/zhōng/dàhào", "xiaozhongdahao"),
     ],
 )
@@ -382,7 +382,7 @@ def test_search_content_pinyin_variants_find_the_reading(tmp_path, query):
 
 
 def test_search_content_pinyin_ignores_a_readings_slashes(tmp_path):
-    """Sprint 8 M5: a guess keeps the word's `/`, and a query without it
+    """A guess keeps the word's `/`, and a query without it
     still finds the entry."""
     root = tmp_path
     (root / "Ropa.md").write_text(
@@ -526,7 +526,7 @@ def test_content_index_skips_an_unreadable_file(tmp_path):
     assert {p.stem for p in index.entries} == {"Good"}
 
 
-# -- Sprint 8 M4: one reader for a notebook's source -------------------------
+# -- One reader for a notebook's source -------------------------
 
 BAD_BYTES = b"# Bad\n\xff\n"
 GOOD_TEXT = "# Good\n\n字\tzi4\tchar\n\n## Tags\n\n#fruit\n"

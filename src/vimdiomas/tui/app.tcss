@@ -19,7 +19,7 @@ InputMethodSettingsScreen Backpanel {
 }
 
 /* Wider than the other wizard steps: an input source's option carries its
-   raw ID next to its name, which a 60-wide panel cuts off (Sprint 4 M6). */
+   raw ID next to its name, which a 60-wide panel cuts off. */
 InputMethodScreen .wizard-panel,
 InputMethodSettingsScreen .wizard-panel {
     width: 76;
@@ -53,8 +53,8 @@ InputMethodSettingsScreen .wizard-panel {
     margin-top: 1;
 }
 
-/* The field itself draws no border: the panel around it owns the frame
-   (design.md), and its display line dims when focus leaves, the same way a
+/* The field itself draws no border: the panel around it owns the frame,
+   and its display line dims when focus leaves, the same way a
    tree's cursor and a text field's caret do. */
 .select-field {
     height: auto;
@@ -193,7 +193,7 @@ BrowseScreen #tag-panel {
     height: auto;
 }
 
-/* Exactly one row of content tall (requirements.md §1) — TextField's usual
+/* Exactly one row of content tall — TextField's usual
    margin-bottom, meant to space fields apart inside a shared panel, would
    otherwise add a blank line inside each of these one-field panels. */
 BrowseScreen #query-panel TextField,
@@ -239,7 +239,7 @@ InspectTreeScreen InspectTree {
     width: 50%;
 }
 
-/* Notifications stay over the tree panel on this screen (Sprint 8 M7): the
+/* Notifications stay over the tree panel on this screen: the
    preview panel can hold a kitty image, which Textual can't paint over. */
 InspectTreeScreen ToastHolder {
     align-horizontal: left;
@@ -249,7 +249,7 @@ InspectTreeScreen Toast {
     max-width: 45%;
 }
 
-/* The warnings block (Sprint 6 M9): above the preview's own content, dim and
+/* The warnings block: above the preview's own content, dim and
    sized to what it holds, so a clean file's preview is exactly as it was. */
 #preview-warnings {
     color: $text-warning;

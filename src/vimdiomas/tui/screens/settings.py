@@ -1,13 +1,13 @@
-"""The Settings menu and what is real under it: input methods (Sprint 4 M6),
-adding a language (Sprint 6 M7) and removing one (Sprint 6 M8).
+"""The Settings menu and what is real under it: input methods,
+adding a language and removing one.
 
-Input methods are real on the dev's explicit call: getting them wrong in the
-wizard is both easy (the right answer depends on keyboards the user may not
-have added yet) and invisible until Entry doesn't switch, so it needed a fix
-path that isn't hand-editing `~/.config/vimdiomas/config.toml`. Adding a
-language is the wizard's languages and input-method steps again, for a
-language not chosen at install time. Removing one unregisters it; its notes
-are deleted only on a second, separate confirmation.
+Input methods are here because getting them wrong in the wizard is both easy
+(the right answer depends on keyboards the user may not have added yet) and
+invisible until Entry doesn't switch, so it needed a fix path that isn't
+hand-editing `~/.config/vimdiomas/config.toml`. Adding a language is the
+wizard's languages and input-method steps again, for a language not chosen at
+install time. Removing one unregisters it; its notes are deleted only on a
+second, separate confirmation.
 """
 
 import shutil
@@ -83,8 +83,8 @@ def addable_languages(config: Config) -> list[str]:
 
 class AddLanguageScreen(MenuScreen):
     """Which language to add — one option per registry language not yet in the
-    config. Registered ones are hidden rather than shown disabled (Sprint 6
-    M7). Rebuilt from the running config whenever it is shown again."""
+    config. Registered ones are hidden rather than shown disabled. Rebuilt
+    from the running config whenever it is shown again."""
 
     def menu_options(self) -> list[MenuOption]:
         return [
@@ -100,7 +100,7 @@ class AddLanguageScreen(MenuScreen):
 class RemoveLanguageScreen(MenuScreen):
     """Which registered language to remove, in config order (the landing
     menu's), a name outside the registry included: a hand-edited config can
-    hold one, and removing it is a way to clean up (Sprint 6 M8).
+    hold one, and removing it is a way to clean up.
 
     Choosing one asks twice, separately: whether to unregister it, then —
     only if its tree folder exists — whether to delete that folder too. The
@@ -258,7 +258,7 @@ class InputMethodSettingsScreen(FormScreen):
 
 class AddLanguageFormScreen(FormScreen):
     """The wizard's input-method question for a language being added, and the
-    write that registers it (Sprint 6 M7).
+    write that registers it.
 
     *Add* checks what the language needs, then creates its tree folder, saves
     a **copy** of the config with the language appended, and only once that

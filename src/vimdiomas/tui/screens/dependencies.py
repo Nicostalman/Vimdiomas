@@ -1,11 +1,10 @@
-"""What to do when a language needs a dependency the machine doesn't have
-(Sprint 6 M7): the wizard's languages step and Settings' *Add a language* both
-meet it, so both route through here and cannot word it differently
-(`design.md`'s *A language's missing dependencies*).
+"""What to do when a language needs a dependency the machine doesn't have: the
+wizard's languages step and Settings' *Add a language* both
+meet it, so both route through here and cannot word it differently.
 
 Only the dependencies a language itself needs — xeCJK and the CJK font — are
 offered from here. Anything every install needs (`pandoc`, `xelatex`) is only
-reported: the wizard's first step already offered to install it (Sprint 8 M3).
+reported: the wizard's first step already offered to install it.
 Nothing here shows a command or says how to install anything.
 """
 
@@ -67,8 +66,8 @@ def ensure_dependencies(
     Nothing missing: `on_done(None)` at once. Something missing and installable:
     ask first, then install, then check again — the recheck decides, not the
     exit code of a command. Not installable, no package manager, declined, or
-    still missing: refused. Never raises (`design.md`'s *Failures are reported,
-    never fatal*).
+    still missing: refused. Never raises: failures are reported,
+    never fatal.
     """
     missing = doctor.missing_for(doctor.run(), languages)
     if not missing:

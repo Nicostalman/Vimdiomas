@@ -32,8 +32,7 @@ def _latex(monkeypatch, missing):
 
 
 def test_run_reports_all_required_ok_on_this_machine():
-    # The dev's Mac and the Linux verification image both carry every
-    # required dependency (Sprint 4 M4; Sprint 5 M7's docker/Dockerfile).
+    # A development machine carries every required dependency.
     checks = doctor.run()
     assert all(check.ok for check in checks if check.required)
 
@@ -92,7 +91,7 @@ def test_every_key_is_one_the_platform_knows(monkeypatch):
         assert installable(check.key) or check.key in ("cjk-font", "xecjk"), check.key
 
 
-# --- missing_for: what blocks which install (Sprint 6 M7) ------------------
+# --- missing_for: what blocks which install ------------------
 
 
 def _names(checks):
@@ -200,14 +199,14 @@ def test_reports_missing_nvim_as_optional(monkeypatch):
 
 
 def test_a_check_has_no_command_message_or_link():
-    # Sprint 8 M3: a check says what is missing, never how to get it.
+    # A check says what is missing, never how to get it.
     for check in doctor.run():
         assert not hasattr(check, "install")
         assert not hasattr(check, "message")
         assert not hasattr(check, "url")
 
 
-# --- LaTeX packages (Sprint 8 M2) -------------------------------------------
+# --- LaTeX packages -------------------------------------------
 
 
 def test_latex_packages_complete_is_ok_with_no_detail(monkeypatch):

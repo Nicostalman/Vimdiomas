@@ -1,11 +1,11 @@
 #!/bin/sh
-# Leak check (Sprint 7 M6): run before pushing to the public repo.
+# Leak check: run before pushing to the public repo.
 #
 #   scripts/leak_check.sh [ref [base]]     # default HEAD, origin/main
 #
 # Scans the tree at <ref> (tracked content only, never the working folder)
-# for the dev's global git email, home folder and user name, token shapes, and
-# backlog files that must never be published. Also checks the author and
+# for your global git email, home folder and user name, token shapes, and
+# local-only files that must never be published. Also checks the author and
 # committer emails of every commit in <ref> that <base> doesn't have.
 # Nothing personal is written here: the patterns come from this machine at
 # run time, so the script itself is safe to publish.
@@ -45,9 +45,7 @@ matches=$(git grep -n -I -E \
 
 # Files that are local-only by design.
 files=$(git ls-tree -r --name-only "$ref" | grep -E \
-    -e '(^|/)guidelines/(backlog|motivation)\.md$' \
-    -e '^postponedfeatures\.md$' \
-    -e '^bug-report-[^/]*$')
+    -e '^bug-report[^/]*$')
 [ -n "$files" ] && hit "local-only file in tree: $files"
 
 # Identities on the commits that would be pushed.

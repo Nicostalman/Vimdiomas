@@ -42,7 +42,7 @@ class _HostApp(App):
 class _Calls:
     """A view onto the recorded `switch_to` arguments, counting only the
     ones for a given source — the switch used to be two separate functions
-    (Sprint 2) and is one config-driven call since Sprint 4 M6, so the tests
+    and is now one config-driven call, so the tests
     that predate it keep asserting per-source with no rewrite."""
 
     def __init__(self, recorded: list[str], source_id: str) -> None:
@@ -77,7 +77,7 @@ def _find_one(node, kind, file_name=None, category_name=None):
 def _select(tree, node):
     """Move the cursor to `node`, expanding its ancestors first.
 
-    File nodes start collapsed (M3), so a node under one isn't in the tree's
+    File nodes start collapsed, so a node under one isn't in the tree's
     rendered lines until its parent is expanded — `Tree.move_cursor` on a
     hidden node silently resets the cursor instead of moving it.
     """
@@ -339,7 +339,7 @@ async def test_shift_right_from_tree_content_does_nothing(source_tree):
 
 
 async def test_shift_arrows_on_tree_content_do_not_move_the_cursor(source_tree):
-    # Dev feedback, hands-on: shift-arrows used to fall back to Tree's own
+    # Shift-arrows used to fall back to Tree's own
     # defaults here (jump to parent/sibling) while the letter keys (H/J/K/L)
     # did nothing — inconsistent. Both are now equally inert on content.
     app = _HostApp(source_tree)
@@ -1041,7 +1041,7 @@ async def test_os_focus_roundtrip_does_not_reswitch_input_method(source_tree, mo
 async def test_unconfigured_language_switches_nothing(source_tree, monkeypatch):
     """With no input methods in the config — the only real case being a
     machine with none enabled — focusing hanzi must not reach the platform
-    layer at all (Sprint 4 M6). Patched one level deeper than the other
+    layer at all. Patched one level deeper than the other
     input-method tests, at `input_method`'s own call into the platform, so
     the no-op is verified end to end rather than at the screen's boundary.
     """
@@ -1292,7 +1292,7 @@ def test_explanation_paragraphs(text, paragraphs):
     assert explanation_paragraphs(text) == paragraphs
 
 
-# -- Sprint 6 M1 · #2: an entry with an empty translation round-trips -------
+# -- An entry with an empty translation round-trips -------
 
 
 async def test_entry_with_an_empty_translation_saves_and_reloads(source_tree):
@@ -1343,7 +1343,7 @@ async def test_grammar_entry_with_an_empty_translation_saves_and_reloads(grammar
         assert added.translation == ""
 
 
-# -- Sprint 6 M1 · #15: a pasted tab can't shift the columns ---------------
+# -- A pasted tab can't shift the columns ---------------
 
 
 async def test_pasted_tab_in_hanzi_keeps_the_row_three_columns(source_tree):
@@ -1421,7 +1421,7 @@ async def test_pasted_tab_in_category_name_becomes_a_space(source_tree):
         assert "Dairy stuff" in [c.name for c in deck.categories]
 
 
-# -- Sprint 6 M1 · #8: `Tags` is refused as a category name ----------------
+# -- `Tags` is refused as a category name ----------------
 
 
 @pytest.mark.parametrize("typed", ["Tags", "  Tags  "])
@@ -1518,7 +1518,7 @@ async def test_lowercase_tags_is_an_ordinary_category_name(source_tree):
         assert [e.word for e in category.entries] == ["标签"]
 
 
-# -- Sprint 6 M1 · #18: a duplicate category name selects the existing one --
+# -- A duplicate category name selects the existing one --
 
 
 async def test_duplicate_category_name_selects_the_existing_category(
@@ -1617,7 +1617,7 @@ async def test_category_names_differing_only_in_case_are_both_created(source_tre
         assert [c.name for c in deck.categories] == ["Meat", "meat"]
 
 
-# -- Sprint 6 M2 · #16: bracket text is text, not markup -------------------
+# -- Bracket text is text, not markup -------------------
 
 
 @pytest.fixture
@@ -1704,7 +1704,7 @@ async def test_a_bracket_explanation_is_saved_literally(bracket_tree):
 async def test_autocompiling_a_syllabic_consonant_raises_nothing_and_records(
     source_tree, monkeypatch
 ):
-    """Sprint 6 M3, #4 and #11: `嗯` guesses to `n2`, which the tone renderer
+    """`嗯` guesses to `n2`, which the tone renderer
     used to reject with a ValueError nothing caught; and the autocompile
     that follows records its stamp, so a later Compile knows what is in the
     PDF. Only pandoc is faked — the real render and the real cache run."""
@@ -1741,7 +1741,7 @@ async def test_autocompiling_a_syllabic_consonant_raises_nothing_and_records(
 
 
 async def test_the_guess_keeps_the_words_slashes(source_tree):
-    """Sprint 8 M5: 小/中/大號 guesses to `xiao3/zhong1/da4hao4`."""
+    """小/中/大號 guesses to `xiao3/zhong1/da4hao4`."""
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -1754,7 +1754,7 @@ async def test_the_guess_keeps_the_words_slashes(source_tree):
         assert pilot.app.screen.query_one("#reading").value == "xiao3/zhong1/da4hao4"
 
 
-# -- Sprint 6 M5: the form is built from the language's kind -------------------
+# -- The form is built from the language's kind -------------------
 
 
 async def test_chinese_placeholders_are_hanzi_and_pinyin(source_tree):
@@ -1767,7 +1767,7 @@ async def test_chinese_placeholders_are_hanzi_and_pinyin(source_tree):
 
 async def test_a_kind_without_a_reading_composes_no_reading_field(source_tree):
     """An alphabetical notebook's Entry: no reading field, nothing guessed, and
-    the two-column row on disk (Sprint 6 M6)."""
+    the two-column row on disk."""
     app = _HostApp(source_tree, kind=ALPHABETICAL)
     async with app.run_test() as pilot:
         screen = pilot.app.screen
@@ -1800,7 +1800,7 @@ async def test_a_kind_without_a_reading_composes_no_reading_field(source_tree):
 async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change(
     tmp_path, monkeypatch
 ):
-    """Sprint 6 M5's done-when: a character-and-phonetic language added only to
+    """A character-and-phonetic language added only to
     the registry is functional on the landing menu, and its notebook behaves
     as Chinese's does — Entry guesses pinyin, writes the same row, and Compile
     hands pandoc the CJK font. Nothing outside the monkeypatched table
@@ -1876,7 +1876,7 @@ async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change
         assert f"cjkfont={CHARACTER_PHONETIC.cjk_font}" in pandoc_calls[0]
 
 
-# -- Sprint 6 M6: the German notebook ---------------------------------------
+# -- The German notebook ---------------------------------------
 
 
 @pytest.fixture
@@ -2053,12 +2053,12 @@ async def test_leaving_a_german_notebook_autocompiles_with_the_alphabetical_kind
     ]
 
 
-# -- Sprint 6 M9: manual editing checks -------------------------------------
+# -- Manual editing checks -------------------------------------
 #
 # Entry carries the same marker as Inspect Tree, and its tree is built from
 # the file each time the screen is opened — which is what makes a non-trivial
 # hand change (a category renamed, added or removed) reach the form without a
-# relaunch (requirements.md §§3, 5).
+# relaunch.
 
 
 async def test_a_warned_file_is_marked_in_entrys_tree(source_tree):
@@ -2101,7 +2101,7 @@ async def test_a_category_added_by_hand_appears_without_relaunching(source_tree)
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         # The screen is open; the file changes underneath it in another
-        # terminal. The app does not notice — that is the dev's own rule.
+        # terminal. The app does not notice, by design.
         path.write_text(
             path.read_text(encoding="utf-8") + "\n## Snacks\n\n薯片\tshu3pian4\tchips\n",
             encoding="utf-8",
@@ -2145,7 +2145,7 @@ async def test_a_create_into_a_hand_edited_file_keeps_the_hand_edits(source_tree
     assert warnings == []
 
 
-# -- Sprint 8 M4: a file that went bad after the tree was built ------------
+# -- A file that went bad after the tree was built ------------
 
 BAD_BYTES = b"# Bad\n\xff\n"
 
@@ -2223,7 +2223,7 @@ async def test_an_explanation_in_a_file_that_went_bad_notifies_and_writes_nothin
         assert pilot.app.screen.query_one("#word").value == "但是"
 
 
-# -- Sprint 8 M6: Pinyin editable by hand --------------------------------------
+# -- Pinyin editable by hand --------------------------------------
 
 
 async def _on_meat(pilot):

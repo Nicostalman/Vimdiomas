@@ -1,4 +1,4 @@
-"""What a language is: the one place its behaviour is described (Sprint 6 M5).
+"""What a language is: the one place its behaviour is described.
 
 A language belongs to a *kind*, which decides what an entry looks like — how
 many word fields it has, whether a phonetic reading exists and is guessed from
@@ -46,7 +46,7 @@ CHARACTER_PHONETIC = LanguageKind(
 )
 
 # No CJK face, and so no xeCJK in the PDF: an alphabetical kind is set in the
-# template's own Latin face, Latin Modern (Sprint 6 M6).
+# template's own Latin face, Latin Modern.
 ALPHABETICAL = LanguageKind(
     name="alphabetical",
     word_label="Word",
@@ -72,7 +72,7 @@ class Language:
 
 
 # In the order the wizard offers them, and Settings' *Add a language* lists
-# them (Sprint 6 M7). Adding a language of an existing kind is one entry here.
+# them. Adding a language of an existing kind is one entry here.
 #
 # Hints are matched case-insensitively as substrings of a source ID, on both
 # platforms' ID formats, and only ever preselect an option. English avoids a

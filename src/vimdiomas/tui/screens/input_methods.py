@@ -1,5 +1,5 @@
 """The two-field input-method form, shared by the installation wizard and
-Settings (Sprint 4 M6).
+Settings.
 
 Both surfaces ask the same question — which source types the language, which
 types the translation — so they compose it from here rather than each
@@ -24,16 +24,16 @@ TRANSLATION_FIELD_ID = "translation-input-method"
 
 TRANSLATION_LABEL = "Translation input"
 
-# The question both surfaces ask, in the same words (`design.md`'s *Settings*:
-# a setting the wizard asks for is a setting Settings can change). The wizard's
+# The question both surfaces ask, in the same words (a
+# setting the wizard asks for is a setting Settings can change). The wizard's
 # step, Settings' Input methods and Settings' Add a language all show it.
 INPUT_METHOD_PROMPT = "Which keyboard do you type each side with? They may be the same."
 
 # Substrings that mark a source as belonging to a language. Only ever used
 # to decide which option starts highlighted — both fields always offer every
 # enabled source, since a filter that hides a valid choice is worse than an
-# ordering that merely guesses wrong (Sprint 4 M6 requirements · Preselection).
-# Where sources are enabled comes from the platform layer (Sprint 5 M7) —
+# ordering that merely guesses wrong.
+# Where sources are enabled comes from the platform layer —
 # System Settings on macOS, fcitx5's or ibus' settings on Linux.
 NO_SOURCES_MESSAGE = (
     f"No input sources found. Add one in {INPUT_SOURCES_SETTINGS}; "
@@ -95,8 +95,7 @@ def preselect_translation(
 ) -> str:
     """Which source the translation field starts on: the first plain keyboard
     layout the language field didn't already take, else the first source at
-    all — which, with only one enabled, is the same one both fields get, the
-    dev's stated fallback case."""
+    all — which, with only one enabled, is the same one both fields get."""
     if current:
         return current
     for source in sources:
@@ -115,8 +114,8 @@ def compose_fields(
     translation_input_method: str = "",
 ) -> ComposeResult:
     """The two fields, plus an advisory line when there's less to choose from
-    than the question really needs. The advisory never blocks: the dev's
-    call is that a thin or empty list warns and lets the user carry on, since
+    than the question really needs. The advisory never blocks: a thin or
+    empty list warns and lets the user carry on, since
     switching degrades to a no-op exactly as it already does without
     `macism`."""
     options = choices(sources)

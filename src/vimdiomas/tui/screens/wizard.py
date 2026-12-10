@@ -1,5 +1,5 @@
-"""The installation wizard: runs only when no config exists yet (Sprint 4
-M5). A separate `App` from `VimdiomasApp` since it has no `Config` to hold
+"""The installation wizard: runs only when no config exists yet. A separate
+`App` from `VimdiomasApp` since it has no `Config` to hold
 until it produces one — its screens are pushed/popped in order (`q` on a
 non-first step goes back one step, `q` on the first aborts the whole
 wizard) and it exits with the finished `Config`, or `None` if quit early.
@@ -52,7 +52,7 @@ def _checkbox_id(language: str) -> str:
 
 
 # The step's panel is 60 wide with 2 of padding each side (`.wizard-panel` in
-# app.tcss), measured in a running app (Sprint 8 M2): 56 columns of content.
+# app.tcss), measured in a running app: 56 columns of content.
 # A failing check's detail wraps to it, indented under its line.
 PANEL_CONTENT_WIDTH = 56
 DETAIL_INDENT = "  "
@@ -60,15 +60,15 @@ DETAIL_INDENT = "  "
 
 def _name_width(checks: list[doctor.Check]) -> int:
     """The name column's width: 10, or the longest name when one runs
-    longer — Linux's "Noto Serif CJK SC" and "fcitx5 or ibus" do (Sprint 5
-    M7), while every macOS name fits in 10, so its layout is unchanged."""
+    longer — Linux's "Noto Serif CJK SC" and "fcitx5 or ibus" do, while
+    every macOS name fits in 10, so its layout is unchanged."""
     return max([10, *(len(check.name) for check in checks)])
 
 
 def _label_width(checks: list[doctor.Check]) -> int:
     """The bracketed label column's width: 8 (`required`), or the longest
     label when one runs longer — a check needed for several languages shows
-    their names instead (Sprint 6 M7)."""
+    their names instead."""
     return max([8, *(len(doctor.label(check)) for check in checks)])
 
 
@@ -77,9 +77,9 @@ def _checks_text(checks: list[doctor.Check]) -> Text:
     red — a glance should be enough to see what's missing.
 
     A failing check shows "missing" and nothing else: no command, no link, no
-    hint on how to get it (Sprint 8 M3) — the *Install missing* button does.
+    hint on how to get it — the *Install missing* button does.
 
-    A check with a `detail` (what is missing, Sprint 8 M2) shows it under its
+    A check with a `detail` (what is missing) shows it under its
     line, red, indented and wrapped to the panel."""
     width = _name_width(checks)
     label_width = _label_width(checks)
@@ -106,7 +106,7 @@ def _checks_text(checks: list[doctor.Check]) -> Text:
 
 def _pending_checks_text(checks: list[doctor.Check], frame: int) -> Text:
     """The same aligned layout as `_checks_text`, but every status column
-    replaced with a spinner frame — dev's request: the animation should
+    replaced with a spinner frame: the animation should
     sit inline per dependency, not as one big indicator replacing the
     whole list."""
     spinner = SPINNER_FRAMES[frame % len(SPINNER_FRAMES)]
@@ -127,7 +127,7 @@ def _path_report(status: install.LinkStatus) -> Text:
     has to touch their shell config.
 
     Every branch is a statement of fact the user can act on — none of them
-    stops the wizard finishing (Sprint 4 M7).
+    stops the wizard finishing.
     """
     text = Text()
     state = status.state
@@ -171,7 +171,7 @@ def _path_report(status: install.LinkStatus) -> Text:
 def _path_note(bin_dir: Path) -> Text:
     """Whether `bin_dir` is on `PATH`, and what Finish will do about it if
     not: add one line to the shell config, checked against the file's own
-    contents so a second wizard run never duplicates it (Sprint 4 M7)."""
+    contents so a second wizard run never duplicates it."""
     text = Text()
     if install.on_path(bin_dir):
         text.append(f"{_tilde(bin_dir)} is already on your PATH.", style="dim")
@@ -231,10 +231,10 @@ class DependenciesScreen(_WizardStep):
 
     A check a language needs (xeCJK and the CJK font, for Chinese) is listed
     here, labelled with the language, but never blocks: which languages are
-    wanted isn't known until step 3, which checks them (Sprint 6 M7).
+    wanted isn't known until step 3, which checks them.
 
     *Install missing* appears while a required or optional check is missing
-    that the platform can install (Sprint 8 M3): it asks, runs the install in
+    that the platform can install: it asks, runs the install in
     the suspended terminal, then rechecks."""
 
     def content_ids(self) -> list[str]:
@@ -451,7 +451,7 @@ class LanguagesScreen(_WizardStep):
     """Step 3: every registry language offered, at least one required.
 
     *Next* also checks that what the chosen languages need is installed, and
-    offers to install it when it isn't (Sprint 6 M7)."""
+    offers to install it when it isn't."""
 
     def content_ids(self) -> list[str]:
         return [_checkbox_id(language) for language in LANGUAGE_CHOICES] + ["next-button"]
@@ -465,7 +465,7 @@ class LanguagesScreen(_WizardStep):
                     classes="wizard-prompt",
                 )
                 # One row each: six bordered checkboxes (three rows apiece)
-                # push Next off an 80x24 terminal (Sprint 6 M7).
+                # push Next off an 80x24 terminal.
                 for language in LANGUAGE_CHOICES:
                     yield EnterOnlyCheckbox(language, id=_checkbox_id(language), compact=True)
                 yield Static(id="languages-error", classes="wizard-error")
@@ -514,7 +514,7 @@ class TreeLocationScreen(_WizardStep):
     """Step 4: the root folder every selected language's tree lives under.
 
     It only validates and remembers the root — creating folders and writing
-    the config both moved to the last input-method step (Sprint 4 M6), so
+    the config both moved to the last input-method step, so
     that quitting anywhere before the real end still writes nothing, which
     is M5's standing rule.
     """
@@ -552,7 +552,7 @@ class TreeLocationScreen(_WizardStep):
         # Resolved, not just expanded: a relative answer stored as typed is
         # re-interpreted against every future process's working directory, so
         # the same command finds a different tree — or none — depending on
-        # where it was launched (Sprint 6 M1, #7). The user typed the path
+        # where it was launched. The user typed the path
         # relative to the directory they are standing in now, so resolving it
         # here is what they meant.
         root = Path(raw).expanduser().resolve()
@@ -580,12 +580,12 @@ class InputMethodScreen(_WizardStep):
 
     Asks which source types the language and which types the translation,
     from the sources actually enabled on the machine. Never blocks on a thin
-    or empty list — the dev's call: it warns, preselects what there is, and
+    or empty list: it warns, preselects what there is, and
     lets the wizard finish, since input switching degrades to a no-op
     exactly as it already does without `macism`.
 
     No longer the last step: `PathScreen` follows the final language's, and
-    everything that writes moved there with it (Sprint 4 M7), for the same
+    everything that writes moved there with it, for the same
     reason it moved here in M6 — the wizard gained a step after the one that
     used to finish it, and M5's "quitting before the end writes nothing"
     rule has to keep holding.
@@ -648,7 +648,7 @@ class PathScreen(_WizardStep):
     path (`<clone>/.venv/bin/vimdiomas`) — the wizard can't be reached any
     other way before a config exists. This step closes that gap by
     symlinking the running console script into `~/.local/bin`, so every run
-    after this one is plain `vimdiomas` (Sprint 4 M7).
+    after this one is plain `vimdiomas`.
 
     It is also where the wizard writes, inheriting that from the last
     input-method step: the root and each `tree-<Language>` folder, then the

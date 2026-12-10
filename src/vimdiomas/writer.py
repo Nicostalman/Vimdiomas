@@ -15,7 +15,7 @@ from vimdiomas.models import (
 )
 
 # A tab shifts the columns of a triad row and a newline splits it in two, so
-# neither can appear in a field (Sprint 6 M1, #15). Fields reaching the writer
+# neither can appear in a field. Fields reaching the writer
 # from the app are already sanitised by `panels.TextField`; this is the
 # backstop for any other caller.
 _FORBIDDEN_IN_FIELD = ("\t", "\n", "\r")
@@ -91,7 +91,7 @@ def _render_tag(tag: str) -> str:
 
     That reader is `shlex.split`, so writing has to be shlex-compatible or a
     tag round-trips into something unparseable and the file's whole tag block
-    is lost (Sprint 6 M1, #3). The first two branches are what this function
+    is lost. The first two branches are what this function
     already emitted, kept byte-for-byte so a correctness fix doesn't reformat
     the tag block of every existing file; only the cases that are broken
     today take the third.

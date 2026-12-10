@@ -322,8 +322,8 @@ async def test_q_types_into_a_focused_field():
 
 
 class _FlatHostScreen(PanelScreen):
-    """A backpanel with no `Panel` children at all — the flat-menu case
-    (Sprint 4 M2): content sits directly inside the backpanel."""
+    """A backpanel with no `Panel` children at all — the flat-menu case:
+    content sits directly inside the backpanel."""
 
     def compose(self) -> ComposeResult:
         with Backpanel():
@@ -343,7 +343,7 @@ async def test_flat_opening_focuses_content_directly():
 
 
 async def test_flat_escape_on_content_does_nothing():
-    # Dev feedback, hands-on: a flat screen (a menu) has nothing to gain by
+    # A flat screen (a menu) has nothing to gain by
     # climbing to the backpanel — no second panel to reach from there — so
     # escape leaves focus on the content, unlike escape from a real panel's
     # content (which does focus the backpanel).
@@ -478,7 +478,7 @@ class _MenuHostApp(App):
 
 
 async def test_menu_tab_does_not_defocus_the_option_list():
-    # Dev feedback, hands-on: with the OptionList as the only focusable
+    # With the OptionList as the only focusable
     # content, Textual's default tab-cycling moved focus onto the
     # Backpanel itself (also can_focus=True), visibly defocusing the list
     # for no reason. MenuScreen binds `tab` to a no-op to prevent this.
@@ -493,7 +493,7 @@ async def test_menu_tab_does_not_defocus_the_option_list():
         assert pilot.app.focused is option_list
 
 
-# --- SelectField (Sprint 4 M6) -------------------------------------------
+# --- SelectField -------------------------------------------
 
 CHOICES = [
     ("a", "Alpha  (a)"),
@@ -620,7 +620,7 @@ async def test_focus_leaving_an_open_field_collapses_it():
         assert field.value == "b"
 
 
-# --- Screen real estate: overflow scrollbars and scroll-into-view (M1) ----
+# --- Screen real estate: overflow scrollbars and scroll-into-view ----
 
 
 class _TallHostScreen(PanelScreen):
@@ -778,7 +778,7 @@ async def test_a_field_with_no_choices_never_expands():
         )
 
 
-# -- Sprint 6 M1 · #15: a field sanitises its own control characters -------
+# -- A field sanitises its own control characters -------
 
 
 async def test_pasted_tab_becomes_a_space_in_the_field():
@@ -845,7 +845,7 @@ async def test_changed_message_carries_the_sanitised_value():
         assert seen == ["a b"]
 
 
-# -- Sprint 6 M2 · #16: literal() ------------------------------------------
+# -- Literal() ------------------------------------------
 
 
 @pytest.mark.parametrize(

@@ -37,7 +37,7 @@ LAYER_NAMES = [
 @pytest.mark.parametrize("name", LAYER_NAMES)
 def test_dispatches_to_this_machines_module(name):
     # vimdiomas.platform should resolve to this OS's own module — macos.py on
-    # the dev's Mac, linux.py in the verification image (Sprint 5 M7).
+    # a Mac, linux.py on Linux.
     assert getattr(platform_layer, name) is getattr(_EXPECTED_MODULE, name)
 
 
@@ -69,8 +69,8 @@ def test_macos_keyboard_layouts_are_the_keylayout_ids():
 
 @on_macos
 def test_macos_font_is_still_songti_sc():
-    # Approved in Sprint 5 M3; M7 must not change it (and so M2's stamps
-    # stay valid on the dev's real tree).
+    # Changing it would change every compiled PDF (and invalidate every
+    # compile stamp).
     assert platform_layer.CJK_FONT_NAME == "Songti SC"
 
 
@@ -157,7 +157,7 @@ def test_macos_no_tex_installs_basictex_then_tlmgr_for_what_it_lacks(monkeypatch
 
 
 def test_macos_stock_basictex_runs_no_tlmgr(monkeypatch):
-    # A stock BasicTeX has every package the check looks for (Sprint 8 notes).
+    # A stock BasicTeX has every package the check looks for.
     _stub_tlmgr(monkeypatch)
     monkeypatch.setattr(macos, "extend_path", lambda: None)
     calls, run = _recorder()
@@ -287,7 +287,7 @@ def test_macos_input_switcher_is_macism(monkeypatch):
     assert macos.input_switcher()[1] is False
 
 
-# --- Listing the enabled input sources (Sprint 4 M6) ---------------------
+# --- Listing the enabled input sources ---------------------
 
 
 def _defaults_output(entries):

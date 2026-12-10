@@ -7,10 +7,10 @@ from vimdiomas.models import Category, Deck, Entry, Explanation, Warning, split_
 def _split_tags_line(line: str) -> list[str] | None:
     """The tokens on `line` as `shlex` reads them, or `None` if its quoting
     is unparseable. Each is a `#tag` as written; the caller strips the `#` and
-    reports anything that never had one (Sprint 6 M9).
+    reports anything that never had one.
 
     `shlex.split` raises `ValueError` on an unclosed quote — a file whose
-    Tags line was written by an older `writer._render_tag` (Sprint 6 M1, #3)
+    Tags line was written by an older `writer._render_tag`
     can contain exactly that. Returning `None` lets the caller warn on the
     line instead of the exception escaping tree discovery.
     """
@@ -21,11 +21,11 @@ def _split_tags_line(line: str) -> list[str] | None:
 
 
 def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, list[Warning]]:
-    """Parse `text` into a `Deck`. `kind` decides what an entry row is
-    (Sprint 6 M6): `word<TAB>reading<TAB>translation` for a kind with a
-    reading, `word<TAB>translation` for one without. It is required, with no
-    default, for the reason the compiler's is: a silent Chinese default is the
-    hardcoding Sprint 6 M5 removed.
+    """Parse `text` into a `Deck`. `kind` decides what an entry row is:
+    `word<TAB>reading<TAB>translation` for a kind with a reading,
+    `word<TAB>translation` for one without. It is required, with no default,
+    for the reason the compiler's is: a silent Chinese default would hardcode
+    one language.
 
     A `## Name [grammar]` heading opens a grammar category, any other `## `
     heading a vocabulary one. Inside a grammar category, a line that is not an
@@ -37,7 +37,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     The warnings are the file's deviations from the format `writer.write`
     produces, and they are *reported* only where the deviation is lossy — the
     text does not reach the PDF as itself, or is read back as something other
-    than what it says (Sprint 6 M9, `requirements.md` §§1–2). A deviation the
+    than what it says. A deviation the
     next in-app write simply tidies away — a blank-line run, a note indented
     by two spaces, `## Tags` before the categories, a tag quoted where the
     writer would not have quoted it — is read back faithfully and says nothing. Warnings never change what this function
@@ -77,7 +77,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
             if tags_heading_seen:
                 # The writer emits one tag block, last. A second one means
                 # either a category the user meant to call `Tags` — which the
-                # app refuses to create (M1, #8) and which this reads as
+                # app refuses to create and which this reads as
                 # metadata, so it is not a category at all — or entries that
                 # are about to be read as tags.
                 warnings.append(
@@ -97,7 +97,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
                 # the app lists the name twice in its tree and a create writes
                 # into the first, leaving the second unreachable from the app.
                 # Creating one through Entry selects the existing category
-                # instead (M1, #18).
+                # instead.
                 warnings.append(
                     Warning(line_number, f"category '{name}' appears more than once", raw_line)
                 )
@@ -139,7 +139,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
             # `str.strip()` treats a tab as whitespace, so a row with an empty
             # first or last field (`你<TAB>ni3<TAB>`) lost that field's boundary
             # before `split` ever ran, and the guard above — which counts tabs
-            # on `raw_line` — disagreed with it (Sprint 6 M1, #2). Each field
+            # on `raw_line` — disagreed with it. Each field
             # is then stripped of *spaces* only, which keeps a space-padded row
             # reading as it always has while leaving field boundaries alone.
             fields = [field.strip(" ") for field in raw_line.rstrip("\n\r").split("\t")]
@@ -208,7 +208,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     if not header_consumed:
         # The one structural line the writer always emits. Nothing is lost —
         # pandoc titles the PDF from the filename either way — but a file with
-        # no header is not a file the app produced, and the dev's rule is that
+        # no header is not a file the app produced, and the rule is that
         # a missing core element reports like any other deviation. There is no
         # line to blame, so this is a file-level warning: line 0, no raw line.
         warnings.insert(0, Warning(0, f"no '# {filename_stem}' header line", ""))

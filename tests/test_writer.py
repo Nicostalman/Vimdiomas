@@ -137,7 +137,7 @@ def test_save_is_atomic_and_leaves_no_temp_file(tmp_path):
     assert leftover == []
 
 
-# -- Sprint 6 M1 · #3: tags survive a write -------------------------------
+# -- Tags survive a write -------------------------------
 
 TAG_CORPUS = [
     "food",
@@ -198,7 +198,7 @@ def test_tags_fixture_round_trips_byte_identically():
     assert "#food #travel #\"C1 exam\"" in write(deck, kind=CHARACTER_PHONETIC)
 
 
-# -- Sprint 6 M1 · #15: the writer refuses a column-shifting field --------
+# -- The writer refuses a column-shifting field --------
 
 
 @pytest.mark.parametrize("field", ["word", "reading", "translation"])
@@ -228,7 +228,7 @@ def test_a_note_may_contain_a_tab():
     assert "*a\tb*" in write(Deck(title="X", uncategorized=[entry]), kind=CHARACTER_PHONETIC)
 
 
-# -- Sprint 6 M1 · #2: an empty field survives a round trip ---------------
+# -- An empty field survives a round trip ---------------
 
 
 @pytest.mark.parametrize(
@@ -250,7 +250,7 @@ def test_entry_with_an_empty_field_round_trips(fields, expected_warnings):
     assert deck_again == deck
 
 
-# -- Sprint 6 M6: an alphabetical row is `word<TAB>translation` -------------
+# -- An alphabetical row is `word<TAB>translation` -------------
 
 GERMAN_FIXTURES = [("german/Essen.md", "Essen"), ("german/Grammar/Konjunktionen.md", "Konjunktionen")]
 
@@ -301,11 +301,11 @@ def test_alphabetical_save_writes_the_two_column_file(tmp_path):
     assert target.read_text(encoding="utf-8") == _load("german/Essen.md")
 
 
-# -- Sprint 6 M9 · changes inside the format round-trip ---------------------
+# -- Changes inside the format round-trip ---------------------
 #
 # A hand change that respects the format is read back as written and says
 # nothing: the deck is what the file says, which is why the app needs no
-# differ to pick one up (requirements.md §3). Trivial or non-trivial is about
+# differ to pick one up. Trivial or non-trivial is about
 # what the TUI shows, not about how the file parses.
 
 TRIVIAL = [
@@ -356,8 +356,8 @@ def test_a_change_inside_the_format_round_trips_silently(text):
     assert warnings == []
     # The deck survives a rewrite, so everything the hand edit says is
     # something the app holds and writes back. The text itself may be tidied
-    # — an empty category gains a blank line — which is the lossless half of
-    # §2 and deliberately not a warning.
+    # — an empty category gains a blank line — which is lossless and
+    # deliberately not a warning.
     rewritten = write(deck, kind=CHARACTER_PHONETIC)
     deck_again, warnings_again = parse(rewritten, "Food", kind=CHARACTER_PHONETIC)
     assert deck_again == deck
