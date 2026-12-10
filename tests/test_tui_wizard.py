@@ -24,6 +24,8 @@ from vimdiomas.tui.screens.wizard import (
     WizardApp,
     PANEL_CONTENT_WIDTH,
     _checks_text,
+    _path_note,
+    _path_report,
     _pending_checks_text,
 )
 
@@ -792,62 +794,6 @@ async def test_path_step_creates_the_link_on_finish(
     assert app.return_value is not None
 
 
-async def test_path_step_creates_the_bin_directory(
-    monkeypatch, tmp_path, _patched_user_bin
-):
-    assert not _patched_user_bin.exists()
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_path_step(pilot, monkeypatch, tmp_path / "Trees")
-        await pilot.press("enter")
-        await pilot.pause()
-
-    assert _patched_user_bin.is_dir()
-
-
-async def test_path_step_leaves_an_occupied_path_alone(
-    monkeypatch, tmp_path, _patched_user_bin, _patched_config_path
-):
-    _patched_user_bin.mkdir(parents=True)
-    (_patched_user_bin / "vimdiomas").write_text("someone else's program")
-
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_path_step(pilot, monkeypatch, tmp_path / "Trees")
-        report = pilot.app.screen.query_one("#path-report").render().plain
-        assert "in the way" in report
-        await pilot.press("enter")
-        await pilot.pause()
-
-    # Not overwritten, and the wizard still finished and wrote the config.
-    assert (_patched_user_bin / "vimdiomas").read_text() == "someone else's program"
-    assert _patched_config_path.exists()
-    assert app.return_value is not None
-
-
-async def test_path_step_reports_an_existing_correct_link(
-    monkeypatch, tmp_path, _patched_user_bin
-):
-    _patched_user_bin.mkdir(parents=True)
-    link = _patched_user_bin / "vimdiomas"
-    link.symlink_to(Path(install.sys.argv[0]))
-    before = link.lstat().st_ino
-
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_path_step(pilot, monkeypatch, tmp_path / "Trees")
-        assert "already linked" in pilot.app.screen.query_one("#path-report").render().plain
-        await pilot.press("enter")
-        await pilot.pause()
-
-    # Re-running the wizard doesn't recreate a link that's already right.
-    assert link.lstat().st_ino == before
-    assert app.return_value is not None
-
-
 async def test_path_step_still_writes_when_linking_fails(
     monkeypatch, tmp_path, _patched_config_path
 ):
@@ -876,6 +822,42 @@ async def test_path_step_still_writes_when_linking_fails(
         await pilot.pause()
 
     assert app.return_value is not None
+
+
+def test_path_report_for_a_correct_link_says_so():
+    """The link states themselves are `test_install.py`'s; these check only
+    what the step says about each."""
+    link = Path("/opt/bin/vimdiomas")
+    status = install.LinkStatus(install.LinkState.ALREADY_LINKED, link, Path("/venv/vimdiomas"))
+
+    report = _path_report(status).plain
+
+    assert report.startswith("already linked  /opt/bin/vimdiomas")
+
+
+def test_path_report_for_something_in_the_way_leaves_it_and_says_how_to_replace_it():
+    link = Path("/opt/bin/vimdiomas")
+    status = install.LinkStatus(install.LinkState.OCCUPIED, link, Path("/venv/vimdiomas"))
+
+    report = _path_report(status).plain
+
+    assert report.startswith("in the way  /opt/bin/vimdiomas")
+    assert "left alone" in report
+    assert "ln -sf /venv/vimdiomas /opt/bin/vimdiomas" in report
+
+
+def test_path_note_when_the_shell_config_already_has_the_line(monkeypatch, tmp_path):
+    bin_dir = tmp_path / "bin"
+    shell_config = tmp_path / "shell-rc"
+    monkeypatch.setenv("PATH", "/usr/bin")
+    monkeypatch.setenv("SHELL", "/bin/zsh")
+    monkeypatch.setattr("vimdiomas.install.shell_config_path", lambda: shell_config)
+    shell_config.write_text(f"{install.path_export_line(bin_dir)}\n")
+
+    note = _path_note(bin_dir).plain
+
+    assert "is already in" in note
+    assert "Finish will add" not in note
 
 
 async def test_path_step_previews_the_line_finish_will_add(
@@ -927,31 +909,6 @@ async def test_path_step_finish_appends_the_line_when_missing(
         await pilot.pause()
 
     assert expected_line in config_path.read_text()
-
-
-async def test_path_step_finish_never_duplicates_the_line(
-    monkeypatch, tmp_path, _patched_user_bin
-):
-    monkeypatch.setenv("PATH", "/usr/bin")
-    monkeypatch.setenv("SHELL", "/bin/zsh")
-    config_path = tmp_path / "shell-rc"
-    expected_line = install.path_export_line(_patched_user_bin)
-    config_path.write_text(f"{expected_line}\n")
-
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_path_step(pilot, monkeypatch, tmp_path / "Trees")
-        # Already present, so the report says so rather than "will add".
-        report = pilot.app.screen.query_one("#path-report").render().plain
-        assert "already in" in report
-        assert "Finish will add" not in report
-
-        await pilot.press("enter")
-        await pilot.pause()
-
-    text = config_path.read_text()
-    assert text.count(expected_line) == 1
 
 
 async def test_path_step_finish_does_not_touch_config_when_already_on_path(

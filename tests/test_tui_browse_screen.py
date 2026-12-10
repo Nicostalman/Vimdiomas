@@ -157,14 +157,6 @@ async def test_shift_left_from_input_does_not_switch_panel(tree):
         assert pilot.app.focused is tag_filter
 
 
-async def test_opening_focuses_filename_filter(tree):
-    app = _HostApp(tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        query = pilot.app.screen.query_one("#query", Input)
-        assert pilot.app.focused is query
-
-
 async def test_panels_stack_query_then_results_then_tag(tree):
     app = _HostApp(tree)
     async with app.run_test() as pilot:
@@ -173,16 +165,6 @@ async def test_panels_stack_query_then_results_then_tag(tree):
         results_panel = pilot.app.screen.query_one("#results-panel", Panel)
         tag_panel = pilot.app.screen.query_one("#tag-panel", Panel)
         assert query_panel.region.y < results_panel.region.y < tag_panel.region.y
-
-
-async def test_escape_from_filename_filter_focuses_panel(tree):
-    app = _HostApp(tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#query-panel", Panel)
-        assert pilot.app.focused is panel
 
 
 async def test_escape_from_tag_filter_focuses_panel(tree):
@@ -199,27 +181,6 @@ async def test_escape_from_tag_filter_focuses_panel(tree):
 
 
 # -- M3 · Search by content: three panels makes the backpanel reachable ----
-
-
-async def test_escape_twice_from_query_reaches_the_backpanel(tree):
-    # With three panels now (M3), "esc" a second time climbs to the
-    # backpanel instead of staying put — unlike the old single-panel
-    # Browse, where a second escape did nothing (there was nowhere to go).
-    from vimdiomas.tui.screens.panels import Backpanel
-
-    app = _HostApp(tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#query-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("escape")
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        assert pilot.app.focused is backpanel
 
 
 async def test_j_k_move_between_the_three_panels(tree):
@@ -573,7 +534,6 @@ def test_hit_location_variants():
 
     category_row = _hit(kind="category", file_label="Vocabulary/Saludos", name="Saludos")
     assert hit_location(category_row) == "Vocabulary/Saludos"
-
 
 
 # -- M3 · Search by content: content mode in Browse -------------------------

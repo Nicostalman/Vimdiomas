@@ -114,7 +114,8 @@ def test_wizard_subcommand_dispatches_to_run_wizard(tmp_path, monkeypatch):
     assert len(_FakeWizardApp.instances) == 1
 
 
-def test_compile_passes_force_flag_through_to_compile_all(tmp_path, monkeypatch):
+@pytest.mark.parametrize("argv, force", [(["compile"], False), (["compile", "--force"], True)])
+def test_compile_subcommand_passes_the_force_flag_through(tmp_path, monkeypatch, argv, force):
     config_path = tmp_path / "config.toml"
     config_path.write_text(
         f'user_name = "Nico"\nroot = "{tmp_path}"\n\n'
@@ -122,49 +123,7 @@ def test_compile_passes_force_flag_through_to_compile_all(tmp_path, monkeypatch)
         encoding="utf-8",
     )
     _point_config_at(monkeypatch, config_path)
-
-    calls = []
-    monkeypatch.setattr(
-        main_module,
-        "compile_all",
-        lambda tree_root, kind, force=False: calls.append(force) or CompileReport(),
-    )
-
-    main_module._compile(force=True)
-
-    assert calls == [True]
-
-
-def test_compile_defaults_force_to_false(tmp_path, monkeypatch):
-    config_path = tmp_path / "config.toml"
-    config_path.write_text(
-        f'user_name = "Nico"\nroot = "{tmp_path}"\n\n'
-        '[[languages]]\nname = "Chinese"\n',
-        encoding="utf-8",
-    )
-    _point_config_at(monkeypatch, config_path)
-
-    calls = []
-    monkeypatch.setattr(
-        main_module,
-        "compile_all",
-        lambda tree_root, kind, force=False: calls.append(force) or CompileReport(),
-    )
-
-    main_module._compile()
-
-    assert calls == [False]
-
-
-def test_compile_subcommand_parses_force_flag(tmp_path, monkeypatch):
-    config_path = tmp_path / "config.toml"
-    config_path.write_text(
-        f'user_name = "Nico"\nroot = "{tmp_path}"\n\n'
-        '[[languages]]\nname = "Chinese"\n',
-        encoding="utf-8",
-    )
-    _point_config_at(monkeypatch, config_path)
-    monkeypatch.setattr("sys.argv", ["vimdiomas", "compile", "--force"])
+    monkeypatch.setattr("sys.argv", ["vimdiomas", *argv])
 
     calls = []
     monkeypatch.setattr(
@@ -175,7 +134,7 @@ def test_compile_subcommand_parses_force_flag(tmp_path, monkeypatch):
 
     main_module.main()
 
-    assert calls == [True]
+    assert calls == [force]
 
 
 def test_wizard_subcommand_is_invisible_to_help():

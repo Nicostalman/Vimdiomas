@@ -7,7 +7,7 @@ from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC, LanguageKind
 from vimdiomas.parser import parse
 from vimdiomas.models import Entry, Explanation
 from vimdiomas.tui.screens.entry import EntryScreen, EntryTree, explanation_paragraphs
-from vimdiomas.tui.screens.panels import Backpanel, ExplanationField, Panel, SelectField
+from vimdiomas.tui.screens.panels import ExplanationField, Panel, SelectField
 from textual import events
 from textual.app import App
 from textual.widgets import Button, Input
@@ -258,7 +258,7 @@ async def test_capital_l_from_tree_panel_lands_in_form(source_tree):
     # for itself, so the letter keys can only ever move focus *into* the
     # form, never back out of it, and only work from the tree *panel*, not
     # the tree's own content (see test_capital_h_from_tree_panel_does_nothing
-    # and test_shift_right_from_tree_content_does_nothing).
+    # here, and test_tui_navigation.py for shift on a tree).
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -324,40 +324,6 @@ async def test_shift_right_from_tree_panel_lands_in_form(source_tree):
         assert pilot.app.focused.id == "word"
 
 
-async def test_shift_right_from_tree_content_does_nothing(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        tree.focus()
-        await pilot.pause()
-        await pilot.press("shift+right")
-        await pilot.pause()
-        assert pilot.app.focused is tree
-
-
-async def test_shift_arrows_on_tree_content_do_not_move_the_cursor(source_tree):
-    # Dev feedback, hands-on: shift-arrows used to fall back to Tree's own
-    # defaults here (jump to parent/sibling) while the letter keys (H/J/K/L)
-    # did nothing — inconsistent. Both are now equally inert on content.
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        tree.focus()
-        await pilot.pause()
-
-        for key in ("shift+left", "shift+right", "shift+up", "shift+down"):
-            await pilot.press(key)
-            await pilot.pause()
-            assert pilot.app.focused is tree
-            assert tree.cursor_node is meat
-
-
 async def test_escape_defocuses_field_to_the_panel(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -373,24 +339,6 @@ async def test_escape_defocuses_field_to_the_panel(source_tree):
         await pilot.pause()
         panel = pilot.app.screen.query_one("#entry-form", Panel)
         assert pilot.app.focused is panel
-
-
-async def test_q_from_defocused_panel_pops_the_screen(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-
-        screens_before = len(pilot.app.screen_stack)
-        await pilot.press("q")
-        await pilot.pause()
-        assert len(pilot.app.screen_stack) == screens_before - 1
 
 
 async def test_shift_left_from_defocused_panel_focuses_tree(source_tree):
@@ -440,51 +388,6 @@ async def test_tab_from_tree_panel_focuses_the_tree(source_tree):
         assert pilot.app.focused is panel
 
         await pilot.press("tab")
-        await pilot.pause()
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        assert pilot.app.focused is tree
-
-
-async def test_opening_focuses_the_tree(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        assert pilot.app.focused is tree
-
-
-async def test_escape_climbs_tree_panel_then_backpanel_then_stays(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        assert pilot.app.focused is tree
-
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#tree-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("escape")
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        assert pilot.app.focused is backpanel
-
-        await pilot.press("escape")
-        await pilot.pause()
-        assert pilot.app.focused is backpanel
-
-
-async def test_enter_on_backpanel_lands_in_tree(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("escape", "escape")
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        assert pilot.app.focused is backpanel
-
-        await pilot.press("enter")
         await pilot.pause()
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
         assert pilot.app.focused is tree
@@ -587,33 +490,6 @@ async def test_q_types_into_a_focused_input(source_tree):
         await pilot.pause()
         assert pilot.app.screen.query_one("#word").value == "q"
         assert pilot.app.focused.id == "word"
-
-
-async def test_q_from_tree_pops_the_screen(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        tree.focus()
-        await pilot.pause()
-        screens_before = len(pilot.app.screen_stack)
-        await pilot.press("q")
-        await pilot.pause()
-        assert len(pilot.app.screen_stack) == screens_before - 1
-
-
-async def test_jk_move_tree_cursor(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        tree.focus()
-        await pilot.pause()
-        line_before = tree.cursor_line
-        await pilot.press("j")
-        await pilot.pause()
-        assert tree.cursor_line == line_before + 1
-        await pilot.press("k")
-        await pilot.pause()
-        assert tree.cursor_line == line_before
 
 
 async def test_tab_cycles_and_wraps_without_category_field(source_tree):
@@ -829,24 +705,6 @@ async def test_twenty_consecutive_creates_without_tree_navigation(source_tree):
         meat_category = next(c for c in deck.categories if c.name == "Meat")
         # original 牛肉 plus 20 new entries
         assert len(meat_category.entries) == 21
-
-
-async def test_create_marks_file_dirty(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-
-        pilot.app.screen.query_one("#word").value = "猪肉"
-        pilot.app.screen.query_one("#reading").value = "zhu1rou4"
-        pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
-        await pilot.pause()
-
-        path = source_tree / "Vocabulary" / "Food.md"
-        assert path in pilot.app.screen._dirty_files
 
 
 async def test_leaving_screen_compiles_dirty_files(source_tree, monkeypatch):

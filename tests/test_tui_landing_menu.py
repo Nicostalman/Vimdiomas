@@ -81,54 +81,6 @@ async def test_q_on_landing_menu_exits_the_app(config):
         assert not pilot.app.is_running
 
 
-async def test_jk_move_landing_menu_highlight(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        option_list = pilot.app.screen.query_one("OptionList")
-        assert option_list.highlighted == 0
-        await pilot.press("j")
-        await pilot.pause()
-        assert option_list.highlighted == 1
-        await pilot.press("k")
-        await pilot.pause()
-        assert option_list.highlighted == 0
-
-
-async def test_opening_focuses_the_list(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        option_list = pilot.app.screen.query_one("OptionList")
-        assert pilot.app.focused is option_list
-
-
-async def test_escape_on_the_list_does_nothing(config):
-    # Dev feedback, hands-on: a menu has nothing to gain by climbing to the
-    # backpanel, so escape leaves focus on the list — unlike Browse, which
-    # has a real panel and does climb.
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        option_list = pilot.app.screen.query_one("OptionList")
-        assert pilot.app.focused is option_list
-
-        await pilot.press("escape")
-        await pilot.pause()
-        assert pilot.app.focused is option_list
-
-
-async def test_shift_hjkl_do_nothing(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        option_list = pilot.app.screen.query_one("OptionList")
-
-        for key in ("H", "L", "K", "J"):
-            await pilot.press(key)
-            await pilot.pause()
-            assert pilot.app.focused is option_list
-
-
 # -- Sprint 6 M4: the legend -------------------------------------------------
 
 
