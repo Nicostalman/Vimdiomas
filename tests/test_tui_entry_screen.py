@@ -2603,3 +2603,199 @@ async def test_a_duplicate_name_selects_the_existing_category_with_its_own_type(
         assert path.read_text(encoding="utf-8") == before
         assert screen._active_target.category_name == "Food"
         assert screen._active_target.grammar is False
+
+
+# -- n / m and moving a category (o) ----------------------------------------
+
+
+@pytest.fixture
+def ordered_tree(tmp_path):
+    """One file with three vocabulary categories and a grammar one, as in
+    the move examples: (uncategorized), A, B, C, D [grammar], (new category)."""
+    vocab = tmp_path / "Vocabulary"
+    vocab.mkdir()
+    (vocab / "F.md").write_text(
+        "# F\n\n"
+        "## A\n\n一\tyi1\tone\n\n"
+        "## B\n\n二\ter4\ttwo\n\n"
+        "## C\n\n三\tsan1\tthree\n\n"
+        "## D [grammar]\n\nA rule.\n\n"
+        "## E [grammar]\n\n四\tsi4\tfour\n",
+        encoding="utf-8",
+    )
+    (vocab / "Other.md").write_text("# Other\n\n## X\n\n五\twu3\tfive\n", encoding="utf-8")
+    return tmp_path
+
+
+def _file_children(tree, file_name):
+    file_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == file_name)
+    return [str(c.label).replace(" · grammar", "") for c in file_node.children]
+
+
+def _headings(path):
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+
+
+async def _grab(pilot, tree, category_name):
+    _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name=category_name))
+    await pilot.pause()
+    await pilot.press("o")
+    await pilot.pause()
+
+
+async def test_grab_move_down_and_drop_reorders_the_file(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "A")
+        assert tree.grabbing
+        await pilot.press("j")
+        await pilot.pause()
+        # Not written until it's dropped.
+        assert _headings(ordered_tree / "Vocabulary" / "F.md")[:3] == ["## A", "## B", "## C"]
+        await pilot.press("o")
+        await pilot.pause()
+
+        assert not tree.grabbing
+        assert _file_children(tree, "F.md") == [
+            "(uncategorized)", "B", "A", "C", "D", "E", "(new category)",
+        ]
+        assert _headings(ordered_tree / "Vocabulary" / "F.md") == [
+            "## B", "## A", "## C", "## D [grammar]", "## E [grammar]",
+        ]
+        # The category moved with everything in it.
+        deck, _ = parse((ordered_tree / "Vocabulary" / "F.md").read_text(), "F", kind=CHARACTER_PHONETIC)
+        assert [e.word for e in deck.categories[1].entries] == ["一"]
+        assert tree.cursor_node.data.category_name == "A"
+
+
+async def test_vocabulary_category_stays_between_uncategorized_and_grammar(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "B")
+        await pilot.press("k", "k", "k")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[:4] == ["(uncategorized)", "B", "A", "C"]
+        await pilot.press("j", "j", "j", "j")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[:5] == ["(uncategorized)", "A", "C", "B", "D"]
+        await pilot.press("o")
+        await pilot.pause()
+        assert _headings(ordered_tree / "Vocabulary" / "F.md")[:3] == ["## A", "## C", "## B"]
+
+
+async def test_grammar_category_stays_between_vocabulary_and_new_category(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "E")
+        await pilot.press("j")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[-2:] == ["E", "(new category)"]
+        await pilot.press("k", "k", "k")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[3:6] == ["C", "E", "D"]
+        await pilot.press("o")
+        await pilot.pause()
+        assert _headings(ordered_tree / "Vocabulary" / "F.md")[3:] == ["## E [grammar]", "## D [grammar]"]
+
+
+async def test_escape_cancels_the_move(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        before = (ordered_tree / "Vocabulary" / "F.md").read_text()
+        await _grab(pilot, tree, "A")
+        await pilot.press("j", "j")
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not tree.grabbing
+        assert _file_children(tree, "F.md")[1:4] == ["A", "B", "C"]
+        assert tree.cursor_node.data.category_name == "A"
+        assert (ordered_tree / "Vocabulary" / "F.md").read_text() == before
+        # Focus stayed on the tree: escape was the cancel, not a panel climb.
+        assert pilot.app.focused is tree
+
+
+async def test_dropping_in_place_writes_nothing(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        path = ordered_tree / "Vocabulary" / "F.md"
+        mtime = path.stat().st_mtime_ns
+        await _grab(pilot, tree, "B")
+        await pilot.press("j", "k", "o")
+        await pilot.pause()
+        assert path.stat().st_mtime_ns == mtime
+
+
+async def test_cursor_cannot_leave_the_grabbed_category(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "A")
+        await pilot.press("end")
+        await pilot.press("home")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert tree.grabbing
+        assert tree.cursor_node.data.category_name == "A"
+        assert pilot.app.focused is tree
+
+
+async def test_o_on_a_non_category_grabs_nothing(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "uncategorized", file_name="F.md"))
+        await pilot.pause()
+        await pilot.press("o")
+        await pilot.pause()
+        assert not tree.grabbing
+
+
+async def test_n_creates_a_directory_at_the_root(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        tree.focus()
+        await pilot.press("n")
+        await pilot.pause()
+        await pilot.press(*"Nuevo", "enter")
+        await pilot.pause()
+        await pilot.pause()
+        assert (ordered_tree / "Nuevo").is_dir()
+        assert tree.cursor_node.data.dir_path == ordered_tree / "Nuevo"
+
+
+async def test_m_creates_a_file_beside_the_cursors_file(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name="B"))
+        await pilot.pause()
+        await pilot.press("m")
+        await pilot.pause()
+        await pilot.press(*"Drinks", "enter")
+        await pilot.pause()
+        await pilot.pause()
+        new_md = ordered_tree / "Vocabulary" / "Drinks.md"
+        assert new_md.read_text(encoding="utf-8") == "# Drinks\n"
+        assert tree.cursor_node.data.file_path == new_md
+        # The file that was open stays open.
+        f_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == "F.md")
+        assert f_node.is_expanded
+
+
+async def test_n_typed_in_a_field_is_text_not_a_new_directory(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name="A"))
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("n", "m", "o")
+        await pilot.pause()
+        assert pilot.app.screen.query_one("#word", Input).value == "nmo"
