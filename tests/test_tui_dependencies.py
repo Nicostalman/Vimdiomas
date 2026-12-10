@@ -1,5 +1,5 @@
-"""The install offer shared by the wizard and Settings (Sprint 6 M7; Sprint 8
-M3: the offer shows no command, and the install goes through `installer`)."""
+"""The install offer shared by the wizard and Settings (the offer shows no
+command, and the install goes through `installer`)."""
 
 import pytest
 from textual.app import App

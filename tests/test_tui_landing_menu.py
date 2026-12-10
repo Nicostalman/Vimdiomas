@@ -103,7 +103,7 @@ async def test_opening_focuses_the_list(config):
 
 
 async def test_escape_on_the_list_does_nothing(config):
-    # Dev feedback, hands-on: a menu has nothing to gain by climbing to the
+    # A menu has nothing to gain by climbing to the
     # backpanel, so escape leaves focus on the list — unlike Browse, which
     # has a real panel and does climb.
     app = VimdiomasApp(config)
@@ -129,7 +129,7 @@ async def test_shift_hjkl_do_nothing(config):
             assert pilot.app.focused is option_list
 
 
-# -- Sprint 6 M4: the legend -------------------------------------------------
+# -- The legend -------------------------------------------------
 
 
 async def _legend_texts(pilot, count):
@@ -154,7 +154,7 @@ async def test_landing_legend_describes_each_option_as_it_is_highlighted(config)
         ]
 
 
-# -- Sprint 6 M5: a language that isn't in the registry --------------------
+# -- A language that isn't in the registry --------------------
 
 
 async def test_an_unregistered_language_is_listed_and_opens_the_placeholder(tmp_path):

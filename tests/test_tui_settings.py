@@ -1,5 +1,5 @@
-"""Settings and what is real under it: input methods (Sprint 4 M6), adding a
-language (Sprint 6 M7) and removing one (Sprint 6 M8)."""
+"""Settings and what is real under it: input methods, adding a
+language and removing one."""
 
 import pytest
 
@@ -127,8 +127,7 @@ async def test_fields_open_prefilled_from_the_config(config):
 
 async def test_an_unconfigured_language_preselects_rather_than_blanking(config):
     """German has nothing stored; the fields must still land on a real
-    choice rather than showing empty — the dev's "it should have a default
-    setting"."""
+    choice rather than showing empty: there is always a default."""
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_settings(pilot)
@@ -233,7 +232,7 @@ async def test_q_leaves_without_saving(config):
         assert pilot.app.config.language("Chinese").input_method == HANZI
 
 
-# -- Sprint 6 M4: the legend -------------------------------------------------
+# -- The legend -------------------------------------------------
 
 
 async def _legend_texts(pilot, count):
@@ -270,7 +269,7 @@ async def test_input_methods_picker_legend_names_the_language(config):
         ]
 
 
-# -- Sprint 6 M7: Add a language ---------------------------------------------
+# -- Add a language ---------------------------------------------
 
 ADD_LANGUAGE = 1  # Settings' second option
 
@@ -629,7 +628,7 @@ async def test_declining_the_offer_adds_nothing_and_says_what_is_missing(german_
         assert not german_only.tree_root("Chinese").exists()
 
 
-# -- Sprint 6 M8: Remove a language ------------------------------------------
+# -- Remove a language ------------------------------------------
 
 REMOVE_LANGUAGE = 2  # Settings' third option
 CHINESE, GERMAN_ROW = 0, 1  # the picker's rows, in config order

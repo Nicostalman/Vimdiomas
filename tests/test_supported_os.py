@@ -1,4 +1,4 @@
-"""The support gate (Sprint 8 M1): macOS and Arch Linux, nothing else."""
+"""The support gate: macOS and Arch Linux, nothing else."""
 
 import platform
 

@@ -28,13 +28,13 @@ _CHAR_TO_TONE = {
     for i, mark in enumerate(marks)
 }
 
-# Lowercase only (Sprint 6 M3, #19): a stored value like "Txu4" — written by
+# Lowercase only: a stored value like "Txu4" — written by
 # `guess()` before it dropped non-hanzi segments — renders as "xù", exactly as
 # a freshly guessed one, rather than as "Txù".
 _SYLLABLE_RE = re.compile(r"([a-zü:]+)([0-5])")
 
 # What pypinyin produces with no vowel (嗯 n2, 呣 m2, 噷 hm5, 哼 hng4), and
-# the letter that carries the tone: the `n` of ng/hng, the `m` of hm (#4).
+# the letter that carries the tone: the `n` of ng/hng, the `m` of hm.
 _SYLLABIC_CONSONANTS = {"n": 0, "m": 0, "ng": 0, "hm": 1, "hng": 1}
 
 # Combining marks for tones 1-4. Unicode has precomposed ń ň ǹ and ḿ but no
@@ -44,7 +44,7 @@ _COMBINING = {"1": "\u0304", "2": "\u0301", "3": "\u030c", "4": "\u0300"}
 
 # CJK Unified Ideographs (common) and Extension A: what counts as hanzi both
 # for `guess()` (which syllables it emits) and for the grammar renderer's
-# pairing (which characters get one) — one definition for both (#19).
+# pairing (which characters get one) — one definition for both.
 _HANZI_RANGES = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF))
 
 
@@ -75,7 +75,7 @@ def to_tone_mark_syllables(numbered: str, *, unsupported: list[str] | None = Non
     """Numbered pinyin ("ni3hao3") to a list of tone-marked syllables
     (["nǐ", "hǎo"]) — the per-syllable half of `to_tone_marks`.
 
-    Never raises (Sprint 6 M3, #4): a syllable with nothing to carry its tone
+    Never raises: a syllable with nothing to carry its tone
     comes out as its bare letters, and — when `unsupported` is given — its
     numbered form is appended there so a caller can report it."""
     out = []
@@ -99,22 +99,22 @@ def to_tone_mark_syllables(numbered: str, *, unsupported: list[str] | None = Non
 
 
 def _is_punctuation(ch: str) -> bool:
-    """What a word lends its pinyin (Sprint 8 M5): punctuation and symbols,
+    """What a word lends its pinyin: punctuation and symbols,
     Unicode categories P* and S* — `/`, `…`, `（`, `~`."""
     return unicodedata.category(ch)[0] in "PS"
 
 
 def _kept_between_syllables(text: str) -> str:
-    """What a reading prints between its syllables (Sprint 8 M5): anything
-    but a letter or a digit. A stray letter (`Txu4`, from before #19) is
+    """What a reading prints between its syllables: anything
+    but a letter or a digit. A stray letter (`Txu4`, from older versions) is
     still dropped."""
     return "".join(ch for ch in text if not ch.isalnum())
 
 
 def to_tone_marks(numbered: str, *, unsupported: list[str] | None = None) -> str:
     """Numbered pinyin ("ni3hao3") to tone-marked pinyin ("nǐhǎo"). The
-    punctuation, symbols and spaces between syllables are kept in place
-    (Sprint 8 M5): "xiao3/zhong1" is "xiǎo/zhōng"."""
+    punctuation, symbols and spaces between syllables are kept in place:
+    "xiao3/zhong1" is "xiǎo/zhōng"."""
     out = []
     position = 0
     for match in _SYLLABLE_RE.finditer(numbered):
@@ -126,7 +126,7 @@ def to_tone_marks(numbered: str, *, unsupported: list[str] | None = None) -> str
 
 
 def display_reading(word: str, reading: str, *, unsupported: list[str] | None = None) -> str:
-    """The tone-marked reading a vocabulary entry prints (Sprint 8 M5).
+    """The tone-marked reading a vocabulary entry prints.
 
     A reading with punctuation of its own is printed as it is. One without
     takes the word's: walking the word, a hanzi takes the next syllable and
@@ -213,7 +213,7 @@ def from_tone_marks(marked: str) -> str:
 
 _TONED_VOWELS = "".join(_CHAR_TO_TONE)
 
-# A run of pinyin characters in a hand-typed reading (Sprint 8 M6): ASCII
+# A run of pinyin characters in a hand-typed reading: ASCII
 # only for the letters and digits, so `ß`, `３` or a Kelvin sign is not one.
 _PINYIN_RUN_RE = re.compile(
     f"(?:[a-zA-Z0-9üÜ{_TONED_VOWELS}{_TONED_VOWELS.upper()}]|(?<=[uU]):)+"
@@ -244,7 +244,7 @@ def _normalise_run(run: str) -> str:
 
 
 def normalise(text: str) -> str:
-    """A hand-typed reading to the stored numbered form (Sprint 8 M6):
+    """A hand-typed reading to the stored numbered form:
     "xiǎo/zhōng/dàhào" is "xiao3/zhong1/da4hao4", and "ma" is "ma5".
 
     Punctuation, symbols and spaces between the syllables are kept as typed.
@@ -274,10 +274,10 @@ def syllable_count(numbered: str) -> int:
 def guess(hanzi: str) -> str:
     """Hanzi to numbered pinyin via pypinyin, e.g. guess("牛肉") -> "niu2rou4".
 
-    Only hanzi contribute syllables (Sprint 6 M3, #19): guess("T恤") is
+    Only hanzi contribute syllables: guess("T恤") is
     "xu4", not "Txu4". Each run of consecutive hanzi goes to pypinyin whole,
     so a word's reading still comes from its context (银行 is yin2hang2).
-    Punctuation and symbols are kept in place (Sprint 8 M5):
+    Punctuation and symbols are kept in place:
     guess("小/中/大號") is "xiao3/zhong1/da4hao4"."""
     out = []
     position = 0

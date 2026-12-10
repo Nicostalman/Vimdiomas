@@ -1,6 +1,6 @@
 """User-level config: `~/.config/vimdiomas/config.toml`, independent of where
-the package is installed. Written once by the installation wizard (Sprint 4
-M5); every other module only reads it."""
+the package is installed. Written once by the installation wizard; every other
+module only reads it."""
 
 import os
 import tomllib
@@ -18,7 +18,7 @@ LEGACY_NAME = "idiomas"
 
 
 def migrate_legacy_paths(home: Path | None = None, bin_dir: Path | None = None) -> None:
-    """Carry an install from before the rename to Vimdiomas (Sprint 7 M6)
+    """Carry an install from before the rename to Vimdiomas
     over to the new names: the config and cache folders are moved, and the
     old `idiomas` link is removed once its target is gone.
 
@@ -60,7 +60,7 @@ class LanguageConfig:
     Chinese); `translation_input_method` the one used for translations. Both
     default to `""`, meaning "don't switch" — the only case that reaches the
     app is a machine with no enabled input sources at all, where there is
-    nothing to switch to anyway (Sprint 4 M6).
+    nothing to switch to anyway.
     """
 
     name: str
@@ -124,7 +124,7 @@ def _absolute_root(root: Path) -> Path:
     A relative root in a stored config is unusable by definition: it is
     re-interpreted against whatever directory the process was launched from,
     so the same command finds a different tree — or none — depending on where
-    it was run (Sprint 6 M1, #7). The wizard has stored a resolved path since
+    it was run. The wizard has stored a resolved path since
     that fix; a config written before it gets anchored to the one fixed
     directory the app can name, so its meaning at least stops changing per
     launch. Loading is a read: the file itself is left alone, and the next
@@ -162,8 +162,7 @@ def _toml_string(value: str) -> str:
     Serialization used to be Python's `!r`, which agrees with TOML on ASCII
     letters and little else: a user named `O'Brien` finished the wizard and
     then could not launch the app again, because `repr` emitted a TOML *basic*
-    string whose contents it had escaped by Python's rules, not TOML's
-    (Sprint 6 M1, #6).
+    string whose contents it had escaped by Python's rules, not TOML's.
 
     A value TOML can hold in a *literal* string is written as one — which is
     byte-for-byte what `repr` produced for it, so no config that works today
@@ -208,7 +207,7 @@ def _verify_round_trip(text: str, config: Config) -> None:
 
     Catches an encoder bug — including a field added to `Config` without an
     encoder case for it — at save time, loudly, rather than at the next launch
-    as a config the app can no longer read (Sprint 6 M1, #6).
+    as a config the app can no longer read.
     """
     parsed = tomllib.loads(text)
     expected = {

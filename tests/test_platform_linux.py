@@ -1,4 +1,4 @@
-"""`vimdiomas.platform.linux`, unit-tested on any OS (Sprint 5 M7): the module
+"""`vimdiomas.platform.linux`, unit-tested on any OS: the module
 is imported directly and every call out to the system is monkeypatched, the
 way `macos.py` is tested in `test_platform.py`."""
 

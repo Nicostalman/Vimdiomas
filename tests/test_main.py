@@ -12,8 +12,8 @@ def _point_config_at(monkeypatch, path):
     """Both names for the config file: `cli` checks its own import of
     `CONFIG_PATH`, but `load_config()` reads `vimdiomas.config`'s. Patching
     only the first let these tests read the machine's real config — which
-    passed on the dev's Mac only because its user name happens to be the
-    tests' own "Nico" (found in Sprint 5 M7's container run)."""
+    passed on one machine only because its user name happened to be the
+    tests' own "Nico"."""
     monkeypatch.setattr(main_module, "CONFIG_PATH", path)
     monkeypatch.setattr("vimdiomas.config.CONFIG_PATH", path)
 
@@ -193,7 +193,7 @@ def test_wizard_subcommand_is_invisible_to_help():
     assert "wizard" not in result.stderr
 
 
-# -- Sprint 6 M2 · #12: the CLI reports failures and exits 1 ---------------
+# -- The CLI reports failures and exits 1 ---------------
 
 
 def _chinese_config(tmp_path, monkeypatch):
@@ -271,7 +271,7 @@ def test_compile_cli_exits_0_on_a_clean_tree(tmp_path, monkeypatch, capsys):
 
 
 def test_compile_cli_prints_warnings_without_failing(tmp_path, monkeypatch, capsys):
-    """Sprint 6 M3, #4: a syllable printed without its tone mark is reported
+    """A syllable printed without its tone mark is reported
     on stderr, and — the file having compiled — the exit code stays 0."""
     vocab = _chinese_config(tmp_path, monkeypatch)
     (vocab / "Odd.md").write_text("# Odd\n\n字\tx4\tchar\n", encoding="utf-8")
@@ -287,7 +287,7 @@ def test_compile_cli_prints_warnings_without_failing(tmp_path, monkeypatch, caps
 
 
 def test_compile_skips_a_language_that_is_not_in_the_registry(tmp_path, monkeypatch):
-    """Sprint 6 M5: a hand-edited config naming a language the registry
+    """A hand-edited config naming a language the registry
     doesn't know is skipped, as a non-functional language is — no exception."""
     config_path = tmp_path / "config.toml"
     config_path.write_text(
@@ -308,7 +308,7 @@ def test_compile_skips_a_language_that_is_not_in_the_registry(tmp_path, monkeypa
 
 
 def test_compile_compiles_a_german_tree_with_the_alphabetical_kind(tmp_path, monkeypatch, capsys):
-    """Sprint 6 M6: German is functional, so `vimdiomas compile` builds its tree
+    """German is functional, so `vimdiomas compile` builds its tree
     — with no CJK font handed to pandoc."""
     from vimdiomas.languages import ALPHABETICAL
 
@@ -335,7 +335,7 @@ def test_compile_compiles_a_german_tree_with_the_alphabetical_kind(tmp_path, mon
     assert "German: compiled 1 file(s)" in capsys.readouterr().out
 
 
-# -- Sprint 6 M7: doctor knows which languages need what -------------------
+# -- Doctor knows which languages need what -------------------
 
 
 def _doctor_with(monkeypatch, tmp_path, languages, *, xecjk_ok):
@@ -380,7 +380,7 @@ def test_doctor_cli_without_a_config_fails_only_on_required_checks(tmp_path, mon
 
 
 def test_compile_cli_with_no_language_registered_exits_0(tmp_path, monkeypatch, capsys):
-    """Sprint 6 M8: every language can be removed, so an empty list is a
+    """Every language can be removed, so an empty list is a
     config like any other: nothing to compile."""
     from vimdiomas.config import save_config
 
@@ -400,7 +400,7 @@ def test_doctor_cli_with_no_language_registered_exits_0(tmp_path, monkeypatch):
 
 
 def test_compile_cli_prints_parse_warnings_grouped_and_exits_zero(tmp_path, monkeypatch, capsys):
-    """Sprint 6 M9: a file holding something outside the format is reported
+    """A file holding something outside the format is reported
     on stderr, grouped under its path, and still compiles — so the exit code
     stays 0."""
     vocab = _chinese_config(tmp_path, monkeypatch)
@@ -442,7 +442,7 @@ def test_compile_cli_still_exits_one_when_a_file_fails(tmp_path, monkeypatch, ca
     assert "warning(s)" in err
 
 
-# -- Sprint 8 M3: PATH, and doctor says what is missing, never how ------------
+# -- PATH, and doctor says what is missing, never how ------------
 
 
 def test_main_extends_the_path_before_it_dispatches(tmp_path, monkeypatch):

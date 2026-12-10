@@ -24,7 +24,7 @@ class FileNode:
     # [grammar]`); every other one is vocabulary.
     grammar_categories: set[str] = field(default_factory=set)
     has_uncategorized: bool = False
-    # Everything in the file the app would not have written (Sprint 6 M9).
+    # Everything in the file the app would not have written.
     # Carried here rather than re-read per screen: both trees are built from
     # this shape and nothing else, so the file is parsed once per tree build,
     # as it always has been.
@@ -39,7 +39,7 @@ class DirNode:
 
 
 class SourceReadError(OSError):
-    """A notebook's `.md` that could not be read or decoded (Sprint 8 M4).
+    """A notebook's `.md` that could not be read or decoded.
     An `OSError`, so the places that already catch one around a compile
     (`autocompile_one`, `open_source_pdf`, `compile_all`) report it with no
     change. Its message is the one wording every surface shows."""
@@ -84,14 +84,13 @@ def ensure_tree(tree_root: Path) -> None:
 
 def validate_name(name: str) -> str | None:
     """Why `name` can't be a file or directory name typed into the tree, or
-    `None` if it can (Sprint 6 M2, #14).
+    `None` if it can.
 
     Refuses exactly what makes `parent / name` mean something other than "a
     child of parent": a separator, `.`/`..`, a control character (NUL raises
     inside `pathlib` rather than refusing cleanly), and edge whitespace, which
     is refused rather than trimmed so the file is always found under the name
-    the user typed. Not shared with category names — see `design.md`'s *Names
-    the app refuses*.
+    the user typed. Not shared with category names.
     """
     if not name.strip():
         return "A name can't be empty."
@@ -123,7 +122,8 @@ def walk(root: Path, *, kind: LanguageKind) -> DirNode:
 def _iter_md_paths(root: Path) -> Iterator[Path]:
     """Every `.md` under `root`, in the same order `_walk` visits them:
     subdirectories recursed depth-first (sorted by name) before a
-    directory's own files, the same way it does in the tree. Used by `search_content` (M3) to walk files
+    directory's own files, the same way it does in the tree. Used by
+    `search_content` to walk files
     without re-parsing them the way `walk` does — `ContentIndex` parses
     lazily, keyed by mtime, so this only has to name the files in order."""
     dirs: list[Path] = []
@@ -150,7 +150,7 @@ class TagCache:
 def tag_index(root: Path, cache: TagCache | None = None, *, kind: LanguageKind) -> TagCache:
     """Map tags to the files carrying them, reusing `cache` for unchanged files.
     Tags do not depend on `kind`; it is taken so every `parse` call has one
-    signature, and so the warnings Browse will surface (Sprint 6 M9) are not
+    signature, and so the warnings Browse will surface are not
     bogus ones for every row of an alphabetical file."""
     cache = cache or TagCache()
     new_mtimes: dict[Path, float] = {}
@@ -227,8 +227,8 @@ def fuzzy(query: str, candidates: list[str]) -> list[str]:
 
 
 def fold(text: str) -> str:
-    """`text` with case and accents normalised away, for substring matching
-    (M3, `requirements.md` §3.2): NFKD, drop every combining mark (Unicode
+    """`text` with case and accents normalised away, for substring matching:
+    NFKD, drop every combining mark (Unicode
     category `Mn`), `casefold()`, then NFC. `Über` -> `uber`, `nǐ` -> `ni`,
     `Straße` -> `strasse` (casefold's own special case for `ß`), hanzi and
     spaces pass through unchanged."""
@@ -244,12 +244,12 @@ _PINYIN_NOISE_RE = re.compile(r"[0-9\s:'’]")
 
 def pinyin_key(text: str) -> str:
     """`text` as a key comparable regardless of tone marks, tone digits or
-    `v`/`u:` spelling of ü (M3, `requirements.md` §3.2): `fold(text)` with
+    `v`/`u:` spelling of ü: `fold(text)` with
     ASCII digits, whitespace, `:`, `'` and `’` removed and `v` replaced by
     `u`. `ni3hao3` -> `nihao`, `nǐ hǎo` -> `nihao`, `lu:4`/`lv4` -> `lu`.
     Empty for a query with nothing but digits/punctuation (`3` -> ``), which
     is what keeps a bare `3` from matching every reading. Any other
-    punctuation or symbol goes too (Sprint 8 M5), now that a reading can
+    punctuation or symbol goes too, now that a reading can
     hold one: `xiao3/zhong1` -> `xiaozhong`."""
     stripped = _PINYIN_NOISE_RE.sub("", fold(text))
     stripped = "".join(ch for ch in stripped if unicodedata.category(ch)[0] not in "PS")
@@ -327,8 +327,8 @@ def search_content(
     kind: LanguageKind,
     tagged: set[Path] | None = None,
 ) -> list[ContentHit]:
-    """Every hit for `query` across `index`'s decks, in tree order
-    (`requirements.md` §3.1-§3.4): a file's categories and entries,
+    """Every hit for `query` across `index`'s decks, in tree order:
+    a file's categories and entries,
     uncategorized entries first. A grammar category's explanations are
     not searched. A blank (or whitespace-only)
     query has no hits — the empty-query hint is the caller's job, not

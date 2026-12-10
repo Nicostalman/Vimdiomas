@@ -120,10 +120,10 @@ async def test_fresh_screen_always_starts_in_pdf_mode(source_tree):
 
 
 async def test_enter_in_pdf_mode_opens_existing_pdf(source_tree, monkeypatch):
-    # _open_pdf moved into the shared `open_source_pdf` (M3, requirements.md
-    # §3.6), which lives in base.py alongside the other shared compile
-    # utilities (autocompile_one) -- so that's where compile_file/open_file
-    # are resolved from now, not inspect.py.
+    # _open_pdf moved into the shared `open_source_pdf`, which lives in base.py
+    # alongside the other shared compile utilities (autocompile_one) -- so
+    # that's where compile_file/open_file are resolved from now, not
+    # inspect.py.
     calls = []
     monkeypatch.setattr("vimdiomas.tui.screens.base.open_file", calls.append)
     compile_calls = []
@@ -327,9 +327,8 @@ async def test_opening_focuses_the_tree(source_tree):
 
 
 async def test_escape_climbs_panel_then_backpanel(source_tree):
-    # M4 gives Inspect Tree a second panel, so unlike Sprint 4's one-panel
-    # behaviour, a second escape now reaches the backpanel (design.md's
-    # standing rule for any screen with more than one panel).
+    # Inspect Tree has a second panel, so a second escape reaches the
+    # backpanel (the rule for any screen with more than one panel).
     from vimdiomas.tui.screens.panels import Backpanel
 
     app = _HostApp(source_tree)
@@ -855,7 +854,7 @@ async def test_all_edit_keys_work_in_md_mode(source_tree):
         assert (source_tree / "Grammar").is_dir()
 
 
-# -- Sprint 6 M1 · #1: a pending delete can't survive a rename -------------
+# -- A pending delete can't survive a rename -------------
 
 
 async def _rename(pilot, name):
@@ -1077,7 +1076,7 @@ async def test_renaming_the_deleted_file_itself_remaps_the_pending_path(source_t
         assert not new.exists()
 
 
-# -- Sprint 6 M2 · #16: bracket text is text, not markup -------------------
+# -- Bracket text is text, not markup -------------------
 
 
 @pytest.fixture
@@ -1153,7 +1152,7 @@ async def test_notification_naming_a_bracket_file_does_not_raise(bracket_tree):
         assert "Deleted [b]x.md. Press u to undo." in messages
 
 
-# -- Sprint 6 M2 · #12: a failed compile on Enter is reported --------------
+# -- A failed compile on Enter is reported --------------
 
 
 async def test_enter_on_a_file_that_fails_to_compile_notifies_and_opens_nothing(
@@ -1187,7 +1186,7 @@ async def test_enter_on_a_file_that_fails_to_compile_notifies_and_opens_nothing(
         assert isinstance(pilot.app.screen, InspectTreeScreen)
 
 
-# -- Sprint 6 M2 · #14: a name prompt cannot write outside the tree --------
+# -- A name prompt cannot write outside the tree --------
 
 
 def _snapshot(root: Path) -> dict[str, bytes | None]:
@@ -1303,7 +1302,7 @@ async def test_a_new_file_that_cannot_be_written_is_reported(contained_tree, mon
         assert any(n.severity == "error" for n in pilot.app._notifications)
 
 
-# -- Sprint 6 M2 · #9: a missing optional editor is a message --------------
+# -- A missing optional editor is a message --------------
 
 
 async def _enter_in_md_mode_on_food(pilot):
@@ -1387,7 +1386,7 @@ async def test_md_enter_when_the_editor_fails_to_start_notifies(source_tree, mon
         assert any(n.severity == "error" for n in pilot.app._notifications)
 
 
-# -- Sprint 6 M3 · #17: case-only renames ----------------------------------
+# -- Case-only renames ----------------------------------
 
 
 def _case_insensitive(directory: Path) -> bool:
@@ -1500,12 +1499,12 @@ async def test_renaming_to_the_same_name_changes_nothing(contained_tree):
     assert food.read_text(encoding="utf-8") == before
 
 
-# -- Sprint 6 M9 · manual editing checks ------------------------------------
+# -- Manual editing checks ------------------------------------
 #
 # A file holding anything the app would not have written is marked in the tree
 # and its warnings are listed above the preview, in both modes. MD mode's exit
 # is when the app reads a hand edit: it re-reads the file, rebuilds the tree
-# and says how many warnings the file has (requirements.md §§4–5).
+# and says how many warnings the file has.
 
 
 TABLE_LINE = "| word | gloss |"
@@ -1532,7 +1531,7 @@ async def test_a_warned_file_is_marked_in_the_tree(source_tree):
 
 async def test_the_marker_never_mixes_with_the_file_name(source_tree):
     """The stem is the user's text and the marker is the app's, so a name
-    holding markup is still shown as typed (M2, #16)."""
+    holding markup is still shown as typed."""
     (source_tree / "Vocabulary" / "[b]x.md").write_text(f"# [b]x\n\n{TABLE_LINE}\n", encoding="utf-8")
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -1620,7 +1619,7 @@ async def test_the_block_caps_the_list_and_counts_the_rest(source_tree):
 
 
 async def test_a_file_level_warning_is_shown_without_a_line_number(source_tree):
-    """A missing header has no line to blame (requirements.md §2)."""
+    """A missing header has no line to blame."""
     (source_tree / "Vocabulary" / "Food.md").write_text("苹果\tping2guo3\tapple\n", encoding="utf-8")
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -1653,7 +1652,7 @@ def _fake_nvim(monkeypatch, pilot, edit):
 
 async def test_md_exit_picks_up_a_category_added_by_hand(source_tree, monkeypatch):
     """A non-trivial change: the TUI is rebuilt from the file, so the new
-    category is what the app now holds (requirements.md §3)."""
+    category is what the app now holds."""
     path = source_tree / "Vocabulary" / "Food.md"
 
     def _edit():
@@ -1715,8 +1714,8 @@ async def test_md_exit_says_nothing_when_the_file_is_unchanged(source_tree, monk
 
 
 async def test_a_warned_file_is_not_blocked(source_tree, monkeypatch):
-    """The warning is information: the file still previews, opens and renames
-    (requirements.md §2's "nothing is blocked")."""
+    """The warning is information: the file still previews, opens and renames:
+    nothing is blocked."""
     _warn_food(source_tree)
     opened = []
     monkeypatch.setattr("vimdiomas.tui.screens.base.open_file", lambda path: opened.append(path))
@@ -1732,7 +1731,7 @@ async def test_a_warned_file_is_not_blocked(source_tree, monkeypatch):
 
 
 def test_the_missing_tool_messages_name_no_command():
-    # Sprint 8 M3: what is missing, never how to get it.
+    # What is missing, never how to get it.
     from vimdiomas.tui.screens import inspect
 
     assert inspect.MSG_NO_POPPLER == "poppler isn't installed, so there's no PDF preview."
@@ -1742,7 +1741,7 @@ def test_the_missing_tool_messages_name_no_command():
         assert not any(word in message for word in ("brew", "pacman", "sudo"))
 
 
-# -- Sprint 8 M4: an unreadable source is reported, never fatal ------------
+# -- An unreadable source is reported, never fatal ------------
 
 
 @pytest.fixture
@@ -1822,7 +1821,7 @@ async def test_renaming_an_unreadable_file_moves_it_and_warns(bad_tree, monkeypa
         assert _errors(pilot) == []
 
 
-# Sprint 8 M7: dialogs over the PDF preview.
+# Dialogs over the PDF preview.
 
 _IMAGE = "a=T"
 _CLEAR = "\x1b_Ga=d;"

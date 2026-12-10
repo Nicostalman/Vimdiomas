@@ -241,7 +241,7 @@ def test_shell_config_falls_back_to_the_platform_default(monkeypatch):
 
 @pytest.mark.parametrize("default", [".zshrc", ".bashrc"])
 def test_shell_config_fallback_per_platform(monkeypatch, default):
-    """macOS falls back to `.zshrc`, Linux to `.bashrc` (Sprint 5 M7's D6)."""
+    """macOS falls back to `.zshrc`, Linux to `.bashrc`."""
     monkeypatch.setenv("SHELL", "/usr/bin/nu")
     monkeypatch.setattr(install, "DEFAULT_SHELL_CONFIG", default)
 

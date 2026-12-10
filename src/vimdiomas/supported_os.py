@@ -1,4 +1,4 @@
-"""Which systems Vimdiomas runs on (Sprint 8 M1): macOS and Arch Linux.
+"""Which systems Vimdiomas runs on: macOS and Arch Linux.
 
 Stdlib only, and importing nothing from the package: the gate in
 `__main__.py` runs this before anything else is imported, so it has to work

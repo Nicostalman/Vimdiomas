@@ -1,8 +1,7 @@
-"""Runs the platform's install commands for the dependencies that are missing
-(Sprint 8 M3). Step 1's *Install missing*, the wizard's languages step and
+"""Runs the platform's install commands for the dependencies that are missing.
+Step 1's *Install missing*, the wizard's languages step and
 Settings' *Add a language* all install through here, so the sequence is the
-platform's alone and no screen shows a command (`design.md`'s *Installing
-missing dependencies*).
+platform's alone and no screen shows a command.
 
 The commands run in the user's own terminal with the TUI suspended, so `sudo`
 and the BasicTeX installer can ask for a password. Nothing about the run is

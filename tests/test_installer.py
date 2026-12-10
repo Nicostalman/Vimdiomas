@@ -1,4 +1,4 @@
-"""`vimdiomas.installer` (Sprint 8 M3): the one place the platform's install
+"""`vimdiomas.installer`: the one place the platform's install
 commands run, in the user's terminal with the TUI suspended."""
 
 import subprocess

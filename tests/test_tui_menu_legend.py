@@ -1,4 +1,4 @@
-"""The menu legend (Sprint 6 M4): `MenuOption`, `MenuLegend`, and what
+"""The menu legend: `MenuOption`, `MenuLegend`, and what
 `MenuScreen` does with them. Uses a test-only menu so the shared behaviour is
 pinned independently of any real menu's wording."""
 

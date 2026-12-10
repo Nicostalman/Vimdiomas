@@ -1,8 +1,8 @@
 """One place OS-specific calls live, so supporting another platform means
 adding a module here rather than touching every call site.
 
-macOS (`macos.py`) and Linux (`linux.py`, Sprint 5 M7) are implemented, and
-only macOS and Arch Linux are supported (Sprint 8 M1). Any other system raises
+macOS (`macos.py`) and Linux (`linux.py`) are implemented, and
+only macOS and Arch Linux are supported. Any other system raises
 `ImportError` here, a backstop: `vimdiomas.supported_os` refuses it first, in
 `__main__`, before this module is imported."""
 

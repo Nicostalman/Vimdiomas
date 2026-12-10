@@ -53,7 +53,7 @@ def _compile(force: bool = False) -> None:
         elif not report.failed:
             print(f"{language.name}: everything is up to date.")
         if report.failed:
-            # Sprint 6 M2, #12: reported, not a traceback — and a non-zero
+            # Reported, not a traceback — and a non-zero
             # exit, so a script can tell.
             any_failed = True
             print(f"{language.name}: {len(report.failed)} file(s) failed:", file=sys.stderr)
@@ -62,7 +62,7 @@ def _compile(force: bool = False) -> None:
                 for line in failure.message.splitlines():
                     print(f"    {line}", file=sys.stderr)
         if report.warnings:
-            # Sprint 6 M3, #4 and M9: the file compiled, so the exit code is
+            # The file compiled, so the exit code is
             # unaffected. Grouped by file, as the Compile screen groups them.
             print(f"{language.name}: {len(report.warnings)} warning(s):", file=sys.stderr)
             by_source: dict[Path, list[str]] = {}
@@ -87,7 +87,7 @@ def _doctor() -> None:
         print(f"[{doctor.label(check)}] {check.name}: {status}")
 
     # What blocks depends on the languages: with a config, those it
-    # registers; without one, only what every install needs (Sprint 6 M7).
+    # registers; without one, only what every install needs.
     try:
         languages = [language.name for language in load_config().languages]
     except ConfigNotFoundError:
@@ -100,7 +100,7 @@ def main() -> None:
     migrate_legacy_paths()
     # Before anything dispatches, so the TUI, `compile` and `doctor` all see
     # the package manager's tools, even from a shell that never put them on
-    # PATH (Sprint 8 M3).
+    # PATH.
     extend_path()
     # Dev-only escape hatch, checked before argparse rather than registered
     # as a subparser: opens the wizard even with a config already in place,

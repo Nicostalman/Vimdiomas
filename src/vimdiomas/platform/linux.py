@@ -1,11 +1,11 @@
-"""Linux implementations of the platform layer (Sprint 5 M7): the same
+"""Linux implementations of the platform layer: the same
 surface as `macos.py`, dispatched to by `vimdiomas.platform` on Linux.
 
-Input switching targets fcitx5 and ibus, whichever is running (D3). It is
+Input switching targets fcitx5 and ibus, whichever is running. It is
 best-effort: no framework running makes switching and listing silent no-ops,
-the same as macOS without `macism`. The installs are Arch's (pacman): since
-Sprint 8 M1 Arch is the only Linux supported, and `vimdiomas.supported_os` is
-what refuses every other distro."""
+the same as macOS without `macism`. The installs are Arch's (pacman): Arch is
+the only Linux supported, and `vimdiomas.supported_os` is what refuses every
+other distro."""
 
 import ast
 import configparser
@@ -17,7 +17,7 @@ from pathlib import Path
 
 from vimdiomas.platform.sources import InputSource
 
-# Noto Serif CJK SC — the Ming/serif counterpart to macOS's Songti SC (D4).
+# Noto Serif CJK SC — the Ming/serif counterpart to macOS's Songti SC.
 CJK_FONT_NAME = "Noto Serif CJK SC"
 # Found through fontconfig, not a fixed file: distros install it in
 # different places.
@@ -25,7 +25,7 @@ CJK_FONT_PATH = None
 CJK_FONT_URL = "https://github.com/notofonts/noto-cjk"
 
 DEFAULT_SHELL_CONFIG = ".bashrc"
-"""bash is the default login shell on nearly every distro (D6)."""
+"""bash is the default login shell on nearly every distro."""
 
 FCITX5_PROFILE = Path(".config") / "fcitx5" / "profile"
 
@@ -60,12 +60,12 @@ DISPLAY_NAMES = {
 
 PACKAGE_MANAGER = "pacman"
 """Named in the line shown when it isn't installed. Taken for granted
-otherwise (Sprint 8 backlog)."""
+otherwise."""
 
-# The pacman packages for each dependency `doctor` can report (Sprint 8 M3), by
+# The pacman packages for each dependency `doctor` can report, by
 # the key `doctor.Check.key` carries. "xelatex" is `texlive-xetex` alone. A
 # bare one can't compile the template on Arch (it also needs fontspec, xcolor,
-# caption and lmodern's OpenType fonts); `LATEX_PACKAGES` below (Sprint 8 M2)
+# caption and lmodern's OpenType fonts); `LATEX_PACKAGES` below
 # covers those, and `install` adds them next to it.
 PACMAN_PACKAGES = {
     "pandoc": "pandoc-cli",
@@ -77,7 +77,7 @@ PACMAN_PACKAGES = {
     "pdftoppm": "poppler",
 }
 
-# The LaTeX packages the template loads (Sprint 8 M2), each with the Arch
+# The LaTeX packages the template loads, each with the Arch
 # package that provides it. Read from `pacman -F` in an `archlinux:latest`
 # container, 2026-10-07; `texlive-xetex` pulls in `texlive-latex` only. Names
 # are `vimdiomas.doctor`'s, tested against it.
@@ -266,6 +266,6 @@ def install(
 
 
 def input_switcher() -> tuple[str, bool, str]:
-    """`(name, available, url)` — either framework will do (D3)."""
+    """`(name, available, url)` — either framework will do."""
     available = shutil.which("fcitx5-remote") is not None or shutil.which("ibus") is not None
     return "fcitx5 or ibus", available, "https://github.com/fcitx/fcitx5"

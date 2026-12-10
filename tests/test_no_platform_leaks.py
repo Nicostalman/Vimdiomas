@@ -1,5 +1,5 @@
 """Nothing outside `vimdiomas.platform` names an OS-specific tool or path in
-executable code (Sprint 5 M7). Comments and docstrings may still mention
+executable code. Comments and docstrings may still mention
 them — historical notes are allowed — so only string literals that aren't
 docstrings are checked."""
 
@@ -14,7 +14,7 @@ PACKAGE = Path(vimdiomas.__file__).parent
 
 FORBIDDEN = [
     "brew ",
-    # Sprint 8 M3: the installs live in the platform layer.
+    # The installs live in the platform layer.
     "tlmgr",
     "pacman",
     "sudo ",

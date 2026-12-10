@@ -8,7 +8,7 @@ from vimdiomas.tui.screens.panels import Backpanel, Panel, PanelScreen
 class PlaceholderScreen(PanelScreen):
     def __init__(self, message: str | Text) -> None:
         # A `str` is the app's own text; a message quoting the user's tree or
-        # a tool's output arrives as `literal()` (Sprint 6 M2, #16).
+        # a tool's output arrives as `literal()`.
         super().__init__()
         self.message = message
 
