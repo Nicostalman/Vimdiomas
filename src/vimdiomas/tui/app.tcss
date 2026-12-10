@@ -322,3 +322,11 @@ ConfirmDialog, PromptDialog {
     margin-top: 1;
     width: 40;
 }
+
+/* Entry's grab mode (`o` on a category): the held category's cursor
+   turns warning-coloured, so a move can't be mistaken for browsing. */
+EntryTree.grabbing > .tree--cursor {
+    background: $warning;
+    color: $text;
+    text-style: bold;
+}

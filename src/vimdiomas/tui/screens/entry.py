@@ -1,14 +1,17 @@
 from dataclasses import dataclass
 from functools import partial
 from pathlib import Path
-from typing import Literal
+from typing import Callable, Literal
 
+from rich.style import Style
 from rich.text import Text
 from textual import on
+from textual.actions import SkipAction
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.events import Blur, Focus
+from textual.message import Message
 from textual.widgets import Button, Input, Static, Tree
 from textual.widgets._tree import TreeNode
 
@@ -25,10 +28,18 @@ from vimdiomas.models import (
 )
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import is_hanzi, normalise, syllable_count
-from vimdiomas.store import DirNode, FileNode, SourceReadError, read_source, walk
+from vimdiomas.store import (
+    DirNode,
+    FileNode,
+    SourceReadError,
+    read_source,
+    validate_name,
+    walk,
+)
 from vimdiomas.tui.screens.base import (
     FooterHint,
     NoShiftArrowsTree,
+    PromptDialog,
     autocompile_one,
     build_dir_tree,
     file_leaf_label,
@@ -77,7 +88,8 @@ TAB_SKIP_IDS = {"reading"}
 
 FOOTER_HINT = (
     "Enter go in · Esc go out · Shift+H/L switch panel · "
-    "Tab next field · Enter on Create: save"
+    "Tab next field · Enter on Create: save · "
+    "n/m: new dir/new file · o: grab/drop a category"
 )
 
 
@@ -136,22 +148,205 @@ class NodeData:
     # Whether this is a grammar category (`## Name [grammar]`), read from
     # the file when the tree is built. Only ever true on a category leaf.
     grammar: bool = False
+    # A directory node's own path, where `m` creates a file. Only ever set
+    # on a directory.
+    dir_path: Path | None = None
 
 
 class EntryTree(NoShiftArrowsTree[NodeData]):
     """The entry screen's tree: categories/uncategorized/new-category leaves.
 
     Keys and aesthetic are inherited from `NoShiftArrowsTree`; this class
-    only adds the category-selection semantics specific to the entry screen.
+    adds the category-selection semantics specific to the entry screen, the
+    `n`/`m` keys (handled by the screen, as in Inspect Tree) and grab mode.
+
+    Grab mode: `o` on a category picks it up; `j`/`k` (or the arrows) then
+    move it among its file's categories of the same kind — a vocabulary one
+    between `(uncategorized)` and the first grammar category, a grammar one
+    between the last vocabulary category and `(new category)`, the bounds
+    `models.ordered_categories` keeps in the file anyway. `o` again drops it
+    where it stands and posts `CategoriesReordered`; `escape`, or focus
+    leaving the tree, puts every category back where it was. While a
+    category is held the cursor can't leave it, and everything outside its
+    file is dimmed.
+
+    A move swaps the label and data of two adjacent leaves rather than
+    moving the nodes themselves, which `Tree` has no API for.
     """
+
+    BINDINGS = [
+        Binding("o", "toggle_grab", "Grab/drop category", show=False),
+        Binding("escape", "cancel_grab", "Cancel move", show=False),
+        Binding("n", "screen.new_dir", "New directory", show=False),
+        Binding("m", "screen.new_file", "New file", show=False),
+    ]
+
+    class CategoriesReordered(Message):
+        """A held category was dropped somewhere other than where it was
+        picked up. `order` is every category of `file_path`, as the tree now
+        lists them."""
+
+        def __init__(self, file_path: Path, order: list[str], moved: str) -> None:
+            super().__init__()
+            self.file_path = file_path
+            self.order = order
+            self.moved = moved
+
+    def __init__(self, *args, **kwargs) -> None:
+        super().__init__(*args, **kwargs)
+        # The leaf the held category currently stands on, or `None`.
+        self._grabbed: TreeNode[NodeData] | None = None
+        # The file's children as (label, data) when the category was picked
+        # up, for a cancel to put back.
+        self._grab_snapshot: list[tuple[Text, NodeData | None]] = []
+        # Set only while the tree itself moves the cursor with the held
+        # category; any other cursor move is refused during a grab.
+        self._moving = False
+
+    @property
+    def grabbing(self) -> bool:
+        return self._grabbed is not None
+
+    # -- grab mode ----------------------------------------------------------
+
+    def action_toggle_grab(self) -> None:
+        if self._grabbed is not None:
+            self._drop()
+            return
+        node = self.cursor_node
+        if node is None or node.data is None or node.data.kind != "category":
+            self.app.notify("Only a category can be moved.", severity="warning")
+            return
+        self._grabbed = node
+        self._grab_snapshot = [
+            (child.label.copy(), child.data) for child in node.parent.children
+        ]
+        self._set_grab_look(True)
+
+    def action_cancel_grab(self) -> None:
+        if self._grabbed is None:
+            # Not holding anything: escape goes on to the panel as usual.
+            raise SkipAction()
+        self._cancel_grab()
+
+    def _cancel_grab(self) -> None:
+        node = self._grabbed
+        if node is None:
+            return
+        file_node = node.parent
+        held = node.data
+        for child, (label, data) in zip(file_node.children, self._grab_snapshot):
+            child.set_label(label)
+            child.data = data
+        home = next(child for child in file_node.children if child.data is held)
+        self._end_grab()
+        self.move_cursor(home)
+
+    def _drop(self) -> None:
+        node = self._grabbed
+        file_node = node.parent
+        before = [data for _, data in self._grab_snapshot]
+        after = [child.data for child in file_node.children]
+        self._end_grab()
+        if before == after:
+            return
+        order = [
+            data.category_name
+            for data in after
+            if data is not None and data.kind == "category"
+        ]
+        self.post_message(
+            self.CategoriesReordered(file_node.data.file_path, order, node.data.category_name)
+        )
+
+    def _end_grab(self) -> None:
+        self._grabbed = None
+        self._grab_snapshot = []
+        self._set_grab_look(False)
+
+    def _set_grab_look(self, on: bool) -> None:
+        self.set_class(on, "grabbing")
+        self._invalidate()
+
+    def _shift(self, step: int) -> None:
+        node = self._grabbed
+        siblings = node.parent.children
+        index = siblings.index(node) + step
+        if not 0 <= index < len(siblings):
+            return
+        neighbour = siblings[index]
+        data = neighbour.data
+        # A category only ever trades places with another of its own kind:
+        # anything else is the end of the range it can move in.
+        if data is None or data.kind != "category" or data.grammar != node.data.grammar:
+            return
+        node_label, neighbour_label = node.label.copy(), neighbour.label.copy()
+        node.set_label(neighbour_label)
+        neighbour.set_label(node_label)
+        node.data, neighbour.data = neighbour.data, node.data
+        self._grabbed = neighbour
+        self._moving = True
+        try:
+            self.move_cursor(neighbour)
+        finally:
+            self._moving = False
+        # The bold mark moved with the category: redraw both lines.
+        self._invalidate()
+
+    def action_cursor_down(self) -> None:
+        if self._grabbed is not None:
+            self._shift(1)
+        else:
+            super().action_cursor_down()
+
+    def action_cursor_up(self) -> None:
+        if self._grabbed is not None:
+            self._shift(-1)
+        else:
+            super().action_cursor_up()
+
+    def action_select_cursor(self) -> None:
+        if self._grabbed is None:
+            super().action_select_cursor()
+
+    def _toggle_node(self, node: TreeNode[NodeData]) -> None:
+        # Collapsing the held category's file would hide it.
+        if self._grabbed is None:
+            super()._toggle_node(node)
+
+    def validate_cursor_line(self, value: int) -> int:
+        value = super().validate_cursor_line(value)
+        # A page key, a jump or a click would leave the held category
+        # behind: the cursor stays on it.
+        if self._grabbed is not None and not self._moving and self._grabbed.line >= 0:
+            return self._grabbed.line
+        return value
+
+    def on_blur(self, event: Blur) -> None:
+        # Not for the blip of the terminal itself losing focus, only for
+        # focus moving elsewhere in the app (see `WordInput`).
+        if self._grabbed is not None and self.app.app_focus:
+            self._cancel_grab()
+            self.app.notify("Move cancelled.", severity="warning")
+
+    def render_label(self, node: TreeNode[NodeData], base_style: Style, style: Style) -> Text:
+        label = super().render_label(node, base_style, style)
+        grabbed = self._grabbed
+        if grabbed is not None:
+            file_node = grabbed.parent
+            if node is grabbed:
+                label.stylize("bold")
+            elif node is not file_node and node.parent is not file_node:
+                label.stylize("dim")
+        return label
 
 
 def build_tree(tree: EntryTree, dir_node: DirNode) -> None:
-    tree.root.data = NodeData(kind="dir")
+    tree.root.data = NodeData(kind="dir", dir_path=dir_node.path)
     build_dir_tree(
         tree.root,
         dir_node,
-        lambda _dir: NodeData(kind="dir"),
+        lambda child_dir: NodeData(kind="dir", dir_path=child_dir.path),
         _add_file_leaves,
     )
     tree.root.expand()
@@ -190,6 +385,13 @@ def _add_file_leaves(tree_node: TreeNode[NodeData], file_node: FileNode) -> None
         "(new category)",
         data=NodeData(kind="new_category", file_path=file_node.path),
     )
+
+
+def _walk_nodes(node: TreeNode[NodeData]):
+    """`node` and every node under it, depth first, in the tree's order."""
+    yield node
+    for child in node.children:
+        yield from _walk_nodes(child)
 
 
 def explanation_paragraphs(text: str) -> list[str]:
@@ -270,6 +472,148 @@ class EntryScreen(PanelScreen):
         tree = self.query_one("#entry-tree", EntryTree)
         build_tree(tree, walk(self.tree_root, kind=self.config.kind))
         self._apply_target_state(None)
+
+    def _rebuild_tree(self, select: Callable[[NodeData], bool] | None = None) -> None:
+        """Rebuild the tree from disk, keeping open the files that were open,
+        and land on the first node whose data `select` accepts."""
+        tree = self.query_one("#entry-tree", EntryTree)
+        expanded = {
+            node.data.file_path
+            for node in _walk_nodes(tree.root)
+            if node.data is not None and node.data.kind == "file" and node.is_expanded
+        }
+        tree.clear()
+        build_tree(tree, walk(self.tree_root, kind=self.config.kind))
+        target = None
+        for node in _walk_nodes(tree.root):
+            data = node.data
+            if data is None:
+                continue
+            if data.kind == "file" and data.file_path in expanded:
+                node.expand()
+            if target is None and select is not None and select(data):
+                target = node
+        if target is None:
+            self._active_target = None
+            self._clear_form()
+            self._apply_target_state(None)
+            return
+        ancestor = target.parent
+        while ancestor is not None:
+            ancestor.expand()
+            ancestor = ancestor.parent
+        # As in `_select_category_leaf`: a node added this pass has no line
+        # until the next render.
+        tree.call_after_refresh(tree.move_cursor, target)
+
+    # -- new directory / new file (n / m) -----------------------------------
+
+    def _refuse_name(self, name: str) -> bool:
+        """Notify and return `True` if `name` can't be a name in the tree."""
+        problem = validate_name(name)
+        if problem is None:
+            return False
+        self.notify(problem, severity="error", markup=False)
+        return True
+
+    def _report_os_error(self, what: str, exc: OSError) -> None:
+        reason = exc.strerror or str(exc)
+        self.notify(f"{what}: {reason}.", severity="error", markup=False)
+
+    def _target_dir_for_new_file(self) -> Path:
+        """The directory `m` creates into: the cursor's own directory, or the
+        directory of the file the cursor is in or under."""
+        node = self.query_one("#entry-tree", EntryTree).cursor_node
+        data = node.data if node is not None else None
+        if data is None:
+            return self.tree_root
+        if data.kind == "dir":
+            return data.dir_path or self.tree_root
+        return data.file_path.parent
+
+    def _refuse_while_grabbing(self) -> bool:
+        if self.query_one("#entry-tree", EntryTree).grabbing:
+            self.notify("Drop the category first (o).", severity="warning")
+            return True
+        return False
+
+    def action_new_dir(self) -> None:
+        if self._refuse_while_grabbing():
+            return
+
+        def _handle(name: str | None) -> None:
+            if not name or self._refuse_name(name):
+                return
+            new_path = self.tree_root / name
+            if new_path.exists():
+                self.notify(f"{name} already exists.", severity="error", markup=False)
+                return
+            try:
+                new_path.mkdir()
+            except OSError as exc:
+                self._report_os_error(f"Could not create {name}", exc)
+                return
+            self._rebuild_tree(lambda data: data.kind == "dir" and data.dir_path == new_path)
+
+        self.app.push_screen(PromptDialog("New directory name:"), _handle)
+
+    def action_new_file(self) -> None:
+        if self._refuse_while_grabbing():
+            return
+        target_dir = self._target_dir_for_new_file()
+
+        def _handle(name: str | None) -> None:
+            if not name or self._refuse_name(name):
+                return
+            new_md = target_dir / f"{name}.md"
+            new_pdf = target_dir / f"{name}.pdf"
+            if new_md.exists() or new_pdf.exists():
+                self.notify(f"{name} already exists.", severity="error", markup=False)
+                return
+            try:
+                new_md.write_text(f"# {name}\n", encoding="utf-8")
+            except OSError as exc:
+                self._report_os_error(f"Could not create {name}", exc)
+                return
+            # Compiled on leaving the screen, with every file written here.
+            self._dirty_files.add(new_md)
+            self._rebuild_tree(lambda data: data.kind == "file" and data.file_path == new_md)
+
+        self.app.push_screen(PromptDialog("New file name:"), _handle)
+
+    # -- moving a category (o) ----------------------------------------------
+
+    @on(EntryTree.CategoriesReordered)
+    def _on_categories_reordered(self, event: EntryTree.CategoriesReordered) -> None:
+        path = event.file_path
+
+        def _moved(data: NodeData) -> bool:
+            return (
+                data.kind == "category"
+                and data.file_path == path
+                and data.category_name == event.moved
+            )
+
+        deck = self._read_deck(NodeData(kind="file", file_path=path))
+        if deck is None:
+            # Nothing written: the tree goes back to what the file says.
+            self._rebuild_tree(_moved)
+            return
+        remaining = list(deck.categories)
+        reordered = []
+        for name in event.order:
+            match = next((c for c in remaining if c.name == name), None)
+            if match is not None:
+                remaining.remove(match)
+                reordered.append(match)
+        # Anything the tree didn't list (the file changed since it was
+        # read) keeps its place after the rest rather than being lost.
+        deck.categories = reordered + remaining
+        save(deck, path, kind=self.config.kind)
+        self._dirty_files.add(path)
+        if remaining:
+            self._rebuild_tree(_moved)
+        self.notify(f"{event.moved} moved.", markup=False)
 
     # -- tree selection -----------------------------------------------
 
