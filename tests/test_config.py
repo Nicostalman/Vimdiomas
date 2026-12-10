@@ -173,7 +173,7 @@ def test_validate_tree_root_accepts_writable_path(tmp_path):
 
 
 def test_hanzi_input_method_key_is_ignored_not_migrated(tmp_path, monkeypatch):
-    """Sprint 4 M6 renamed the key. M4's standing rule is that old config
+    """The key was renamed. Old config
     keys are ignored rather than migrated, so a file still carrying the old
     one loads as unconfigured."""
     config_path = tmp_path / "config.toml"
@@ -212,7 +212,7 @@ def test_language_looks_up_a_registered_language(tmp_path, monkeypatch):
     assert config.language("German") is None
 
 
-# -- Sprint 6 M1 · #6: the config survives a quote or a backslash ----------
+# -- The config survives a quote or a backslash ----------
 
 
 def _config(tmp_path, monkeypatch, **kwargs) -> Config:
@@ -231,7 +231,7 @@ def test_apostrophe_in_user_name_survives_a_save(tmp_path, monkeypatch):
 
 
 def test_both_quote_characters_and_a_backslash_round_trip(tmp_path, monkeypatch):
-    """The milestone's done-when line, exactly."""
+    """Quotes and a backslash in a name survive a save and a load."""
     name = 'O\'Brien "Nico" C:\\Users\\path'
     save_config(_config(tmp_path, monkeypatch, user_name=name))
     assert load_config().user_name == name
@@ -294,7 +294,7 @@ def test_a_broken_encoder_raises_and_leaves_the_existing_config_alone(
     assert list(tmp_path.glob("*.tmp")) == []
 
 
-# -- Sprint 6 M1 · #7: a relative root is anchored, not re-interpreted ------
+# -- A relative root is anchored, not re-interpreted ------
 
 
 def test_relative_root_loads_identically_from_any_working_directory(
@@ -344,7 +344,7 @@ def test_an_absolute_root_is_left_exactly_as_stored(tmp_path, monkeypatch):
     assert load_config().root == tmp_path / "Vimdiomas"
 
 
-# --- Sprint 7 M6: migrating an install from before the rename ---------------
+# --- Migrating an install from before the rename ---------------
 
 
 def test_migration_moves_config_and_cache(tmp_path):

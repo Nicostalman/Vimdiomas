@@ -1,14 +1,13 @@
 """Checks the machine has what the app needs: pandoc, xelatex and the LaTeX
-packages the template loads are required (compiling breaks without them,
-Sprint 8 M2); xeCJK and the CJK font are needed only by the
-languages whose kind sets a CJK face (Chinese) — a German-only install has no
-use for them (Sprint 6 M7); the input switcher, nvim and pdftoppm are optional
-(each only degrades one feature: input switching, Inspect Tree's MD mode,
-Inspect Tree's PDF preview).
+packages the template loads are required (compiling breaks without them); xeCJK
+and the CJK font are needed only by the languages whose kind sets a CJK face
+(Chinese) — a German-only install has no use for them; the input switcher, nvim
+and pdftoppm are optional (each only degrades one feature: input switching,
+Inspect Tree's MD mode, Inspect Tree's PDF preview).
 
-Which font and which switcher come from `vimdiomas.platform` (Sprint 5 M7) —
+Which font and which switcher come from `vimdiomas.platform` —
 nothing here names an OS-specific tool. A check says what is missing and never
-how to get it (Sprint 8 M3); each carries the `key` the platform installs it
+how to get it; each carries the `key` the platform installs it
 by."""
 
 import shutil
@@ -68,7 +67,7 @@ def missing_for(checks: list[Check], languages: list[str]) -> list[Check]:
     ]
 
 
-# What the template loads unconditionally (Sprint 8 M2): the name shown and the
+# What the template loads unconditionally: the name shown and the
 # file `kpsewhich` looks for. `lmodern` is two rows because the style file and
 # the OpenType fonts `fontspec` then uses are separate files; one font stands
 # for the directory. A test keeps this and both platforms' tables in step with

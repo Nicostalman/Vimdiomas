@@ -20,7 +20,7 @@ def literal(text: str) -> Text:
     """`text` as literal content for a widget: the single route by which
     anything derived from the user's tree — a file or directory name, a
     category, an entry's text, file content, an error message
-    quoting any of those — reaches a Textual widget (Sprint 6 M2, #16).
+    quoting any of those — reaches a Textual widget.
 
     A `str` handed to `Static`, `Tree` or `Option` is parsed as markup, so
     `[/]` in a translation raises and `[b]x.md` draws as a bold `x`. This is a
@@ -38,7 +38,7 @@ WARNING_MARKER = "⚠"
 
 def file_leaf_label(file_node: FileNode) -> Text:
     """A file's label in either tree: its stem, plus a dim marker when the
-    file holds something the app would not have written (Sprint 6 M9).
+    file holds something the app would not have written.
 
     The stem goes through `literal()` like every other piece of the user's
     text; the marker is the app's own, appended as a styled run so the two
@@ -102,7 +102,7 @@ def autocompile_one(
     another screen must not cancel a compile already in flight), so any
     UI-touching call must go through `app.call_from_thread`. Shared by Entry
     and Inspect Tree, whose autocompile-on-change logic was identical apart
-    from the notify message's wording. `kind` (Sprint 6 M5) is the notebook
+    from the notify message's wording. `kind` is the notebook
     language's, which the caller already knows.
     """
     try:
@@ -117,8 +117,8 @@ def autocompile_one(
 
 
 def open_source_pdf(app: App, source_path: Path, *, kind: LanguageKind) -> None:
-    """Open `source_path`'s compiled PDF, compiling it first if it has none
-    (M3, `requirements.md` §3.6). Shared by Inspect Tree (PDF mode) and
+    """Open `source_path`'s compiled PDF, compiling it first if it has none.
+    Shared by Inspect Tree (PDF mode) and
     Browse (both modes) so the two can't drift apart — this is Inspect
     Tree's own `_open_pdf`, generalised only by taking `kind` as an
     argument instead of reading it off `self`. A compile failure
@@ -163,11 +163,10 @@ class VimTree(Tree[TreeDataT]):
 class NoShiftArrowsTree(VimTree[TreeDataT]):
     """`VimTree` with `Tree`'s own shift-arrow defaults (parent/ancestor/
     sibling jumps) overridden to a no-op, for a tree living inside a `Panel`,
-    which claims shift-arrows for panel movement instead — dev feedback,
-    hands-on during Sprint 4 M1: shift-arrows must mimic the letter
-    panel-move keys (H/L/J/K) exactly, including doing nothing on content.
-    Used by `EntryTree` and `InspectTree`, the app's two trees that live
-    inside a panel.
+    which claims shift-arrows for panel movement instead: shift-arrows must
+    mimic the letter panel-move keys (H/L/J/K) exactly, including doing nothing
+    on content. Used by `EntryTree` and `InspectTree`, the app's two trees that
+    live inside a panel.
     """
 
     BINDINGS = [
@@ -186,7 +185,7 @@ class FooterHint(Static):
 
     One place for every screen's footer hint to share its look
     (`.footer-hint` in `app.tcss`), the same rationale as `VimTree` for tree
-    styling — introduced in Sprint 3 M4 when a second screen needed one.
+    styling.
     """
 
     def __init__(self, text: str, **kwargs) -> None:
@@ -196,7 +195,7 @@ class FooterHint(Static):
 
 class MenuLegend(FooterHint):
     """The line under a menu's option list that describes the highlighted
-    option (Sprint 6 M4). A `FooterHint` for the muted look; the
+    option. A `FooterHint` for the muted look; the
     `menu-legend` class adds italic, the list's width and a fixed two-line
     height (`app.tcss`). Never focusable — `tab` on a menu has nothing to
     land on but the list.
@@ -212,11 +211,10 @@ class MenuLegend(FooterHint):
 class ConfirmDialog(ModalScreen[bool]):
     """A modal yes/no prompt. Dismisses with True (confirmed) or False.
 
-    The app's one reusable shape for "are you sure" (Sprint 3, M5's `d`
-    needed one and the roadmap asked that it not be invented per-keypress).
-    Only `y` confirms and `n`/`escape` cancels — `enter` is deliberately left
-    unbound (dev's explicit request) so it can never be a way to accidentally
-    confirm a destructive action.
+    The app's one reusable shape for "are you sure", rather than one invented
+    per keypress. Only `y` confirms and `n`/`escape` cancels — `enter` is
+    deliberately left unbound so it can never be a way to accidentally confirm
+    a destructive action.
     """
 
     BINDINGS = [
@@ -245,8 +243,8 @@ class PromptDialog(ModalScreen[str | None]):
     """A modal single-field text prompt. Dismisses with the submitted text,
     or None if cancelled (escape).
 
-    The app's one reusable shape for "ask for a name" (Sprint 3, M5's
-    `e`/`n`/`m` all need one) — a variant of the same dialog family as
+    The app's one reusable shape for "ask for a name" (`e`/`n`/`m`
+    all need one) — a variant of the same dialog family as
     `ConfirmDialog` rather than a one-off per key. Uses a plain `Input`, not
     `vimdiomas.tui.screens.panels.TextField` — this modal has no `Panel` for a
     field to relate to, so the panel-model widgets have nothing to offer it.

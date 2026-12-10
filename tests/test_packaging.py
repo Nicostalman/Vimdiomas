@@ -1,5 +1,5 @@
 """Every non-Python file the package needs at runtime is declared as package
-data, so the README's non-editable `pip install .` ships it (Sprint 5 M7:
+data, so the README's non-editable `pip install .` ships it (once
 `tui/app.tcss` was missing, and an installed app crashed on launch — an
 editable install reads the checkout and hides that)."""
 

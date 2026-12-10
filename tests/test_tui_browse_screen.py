@@ -413,7 +413,7 @@ async def test_selecting_a_result_opens_it(tree):
             mock_open_file.assert_called_once_with(tree / "Vocabulary" / "Food.pdf")
 
 
-# -- Sprint 6 M2 · #16: bracket text is text, not markup -------------------
+# -- Bracket text is text, not markup -------------------
 
 
 async def test_bracket_filenames_are_listed_literally(tmp_path):
@@ -431,7 +431,7 @@ async def test_bracket_filenames_are_listed_literally(tmp_path):
 
 
 async def test_paths_with_tag_in_a_german_tree(tmp_path):
-    """Sprint 6 M6: Browse takes the notebook's kind, so a German file's
+    """Browse takes the notebook's kind, so a German file's
     two-column rows are not read as stray lines on the way to its tags."""
     (tmp_path / "Vocabulary").mkdir()
     (tmp_path / "Vocabulary" / "Essen.md").write_text(
@@ -495,7 +495,7 @@ def test_hit_fields_chinese_entry_tone_marks_and_drops_empty_translation():
 
 @pytest.mark.parametrize("reading", ["xiao3zhong1da4hao4", "xiao3/zhong1/da4hao4"])
 def test_hit_fields_chinese_reading_shows_the_words_slashes(reading):
-    """Sprint 8 M5: an entry stored before M5 takes them from its word."""
+    """An entry stored before M5 takes them from its word."""
     hit = _hit(word="小/中/大號", reading=reading, translation="talle")
     assert hit_fields(hit, CHARACTER_PHONETIC) == ["小/中/大號", "xiǎo/zhōng/dàhào", "talle"]
 
@@ -727,7 +727,7 @@ async def test_enter_on_a_result_from_a_file_that_fails_to_compile_notifies(cont
             assert "Conjunctions.md" in note.message
 
 
-# -- Sprint 8 M4: an unreadable source is left out, silently ----------------
+# -- An unreadable source is left out, silently ----------------
 
 
 def _notes(pilot):

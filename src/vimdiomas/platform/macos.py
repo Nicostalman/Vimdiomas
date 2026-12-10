@@ -1,6 +1,6 @@
 """macOS implementations of the platform layer: opening files, switching
 input sources, listing the enabled ones, checking the CJK font is installed,
-and installing the dependencies that are missing (Sprint 8 M3) — the
+and installing the dependencies that are missing — the
 OS-specific calls `vimdiomas.platform` dispatches to on Darwin."""
 
 import os
@@ -12,20 +12,20 @@ from pathlib import Path
 
 from vimdiomas.platform.sources import InputSource
 
-# Songti SC — a traditional Song/Ming face, dev-approved in Sprint 5 M3.
+# Songti SC — a traditional Song/Ming face.
 CJK_FONT_NAME = "Songti SC"
 CJK_FONT_PATH = "/System/Library/Fonts/Supplemental/Songti.ttc"
 # Bundled with macOS, not something installed from a repo — no url.
 CJK_FONT_URL = ""
 
 DEFAULT_SHELL_CONFIG = ".zshrc"
-"""zsh is macOS's default login shell (Sprint 5 M7's D6)."""
+"""zsh is macOS's default login shell."""
 
 PACKAGE_MANAGER = "Homebrew"
 """Named in the line shown when it isn't installed. Taken for granted
-otherwise (Sprint 8 backlog)."""
+otherwise."""
 
-# The Homebrew formula for each dependency `doctor` can report (Sprint 8 M3),
+# The Homebrew formula for each dependency `doctor` can report,
 # by the key `doctor.Check.key` carries. xelatex is not here: it is the
 # BasicTeX cask, installed only when there is no TeX at all. The CJK font isn't
 # either: it ships with the OS.
@@ -37,8 +37,7 @@ BREW_FORMULAS = {
 }
 
 BASICTEX_CASK = "basictex"
-"""A fresh BasicTeX has every LaTeX package the template loads except xeCJK
-(Sprint 8 notes, Assumptions)."""
+"""A fresh BasicTeX has every LaTeX package the template loads except xeCJK."""
 
 XECJK_TLMGR_PACKAGE = "xecjk"
 
@@ -49,7 +48,7 @@ XECJK_TLMGR_PACKAGE = "xecjk"
 # on the app's `PATH` without this.
 EXTRA_PATH_DIRS = ("/opt/homebrew/bin", "/usr/local/bin", "/Library/TeX/texbin")
 
-# The LaTeX packages the template loads (Sprint 8 M2), each with the `tlmgr`
+# The LaTeX packages the template loads, each with the `tlmgr`
 # package that provides it. `longtable` and `array` ship in `tools`; both
 # lmodern rows are `lm`. Names are `vimdiomas.doctor`'s, tested against it.
 LATEX_PACKAGES = {
@@ -159,8 +158,7 @@ def list_input_sources() -> list[InputSource]:
 def _sources_from_entries(entries: list) -> list[InputSource]:
     """Map `AppleEnabledInputSources` entries onto the IDs `macism` accepts.
 
-    The three kinds that produce a switchable source are handled per Sprint 4
-    M6's `requirements.md`:
+    The three kinds that produce a switchable source are handled like this:
 
     - `Keyboard Layout` is named, not identified: `KeyboardLayout Name` needs
       the `com.apple.keylayout.` prefix macism expects.
@@ -279,8 +277,8 @@ def user_bin_dir() -> Path:
     """Where a user-installed command belongs on this machine.
 
     `~/.local/bin` is the convention shells already put on `PATH` by default
-    on most setups, and the one the installation wizard links `vimdiomas` into
-    (Sprint 4 M7). It is returned whether or not it exists yet — creating it
+    on most setups, and the one the installation wizard links `vimdiomas`
+    into. It is returned whether or not it exists yet — creating it
     is the caller's job, and its absence is the ordinary first-install case,
     not an error.
     """

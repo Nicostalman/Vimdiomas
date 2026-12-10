@@ -57,7 +57,7 @@ def is_taken(target: Path, source: Path) -> bool:
 
     On a case-insensitive filesystem (macOS's default APFS) `food` → `Food`
     finds `Food.md` "existing" — it is the source itself under another
-    spelling, so it is free (Sprint 6 M3, #17)."""
+    spelling, so it is free."""
     if not target.exists():
         return False
     try:
@@ -70,7 +70,7 @@ def move(source: Path, target: Path) -> None:
     """Rename `source` to `target`, through a unique temporary name in the
     same directory when `target` is the same file under another spelling —
     a direct case-only rename is not reliably a rename on a case-insensitive
-    filesystem (#17). If the second step fails the original name is put
+    filesystem. If the second step fails the original name is put
     back, and the error still raised for the caller to report."""
     if not target.exists():
         source.rename(target)
@@ -103,7 +103,7 @@ class NodeData:
     kind: NodeKind
     path: Path
     # A file node's warnings, so the preview can list them without re-reading
-    # the file (Sprint 6 M9). Always empty for a directory.
+    # the file. Always empty for a directory.
     warnings: list[Warning] = field(default_factory=list)
 
 
@@ -111,12 +111,11 @@ class NodeData:
 class PendingDelete:
     """A deletion marked in this screen but not yet committed to disk.
 
-    Carries the target's filesystem identity as well as its path (Sprint 6 M1,
-    #1). A path is not a durable name for a file: between marking and
-    committing, the path can be renamed out from under the deletion, or
-    re-created holding something else entirely. `on_unmount` re-stats the path
-    and only removes what still has this identity, so the file that goes is the
-    one the user actually marked.
+    Carries the target's filesystem identity as well as its path. A path is not
+    a durable name for a file: between marking and committing, the path can be
+    renamed out from under the deletion, or re-created holding something else
+    entirely. `on_unmount` re-stats the path and only removes what still has
+    this identity, so the file that goes is the one the user actually marked.
     """
 
     data: NodeData
@@ -197,7 +196,7 @@ def _retitle(text: str, new_title: str) -> str:
 def _node_for(tree: InspectTree, path: Path) -> TreeNode[NodeData] | None:
     """The displayed node for `path`, or `None` if it is no longer in the tree.
 
-    Used to put the cursor back after a rebuild (Sprint 6 M9): the tree is
+    Used to put the cursor back after a rebuild: the tree is
     rebuilt from disk when `nvim` exits, and landing back on the root would
     lose the file the user was just editing. Walks the tree's *lines* rather
     than its nodes, because reading them is also what assigns each node the
@@ -222,8 +221,8 @@ def _prune(dir_node: DirNode, hidden_paths: set[Path]) -> DirNode:
     )
 
 
-# How many of a file's warnings the preview lists before summarising the rest
-# (Sprint 6 M9): a file of nothing but prose has one per line, and the block
+# How many of a file's warnings the preview lists before summarising the
+# rest: a file of nothing but prose has one per line, and the block
 # shares the pane with the file's own content.
 WARNINGS_SHOWN = 10
 
@@ -235,7 +234,7 @@ def warnings_text(warnings: list[Warning]) -> Text:
     A file-level warning (`line_number == 0`, a missing header) has no line to
     name and is shown as the message alone. Everything here quotes the file,
     so the whole block is built as a `Text` — a raw line is exactly the kind
-    of text that holds brackets (M2, #16).
+    of text that holds brackets.
     """
     noun = "warning" if len(warnings) == 1 else "warnings"
     text = literal(f"{WARNING_MARKER} {len(warnings)} {noun}")
@@ -298,8 +297,8 @@ class InspectTreeScreen(PanelScreen):
     the OS viewer, MD mode opens it in nvim inside the same terminal.
 
     The mode is screen-local state, reset to PDF every time the screen is
-    constructed — leaving and re-entering always starts fresh, per the
-    roadmap's "not persistent" requirement.
+    constructed — leaving and re-entering always starts fresh: the mode is not
+    persistent.
     """
 
     BINDINGS = [
@@ -339,7 +338,7 @@ class InspectTreeScreen(PanelScreen):
                     yield Static("", id="preview-warnings")
                     # The message and the image share a container of their own
                     # so the warnings block takes its height from the panel
-                    # and the raster is sized to what is left (M9).
+                    # and the raster is sized to what is left.
                     with Vertical(id="preview-body"):
                         yield Static(MSG_SELECT_FILE, id="preview-message")
                         yield PdfPreview(id="preview-image")
@@ -360,7 +359,7 @@ class InspectTreeScreen(PanelScreen):
         """A screen opened on top: the page goes, or it would cover the dialog.
 
         Textual can't paint over a kitty image, so any screen pushed here has
-        to have the page out of its way (Sprint 8 M7)."""
+        to have the page out of its way."""
         self.query_one("#preview-image", PdfPreview).clear_image()
 
     def on_screen_resume(self) -> None:
@@ -510,7 +509,7 @@ class InspectTreeScreen(PanelScreen):
         widget's `display` is flipped on and off and its `region` can still
         be the stale, pre-layout one right after `display` turns `True`.
         It is the body rather than the whole panel so that a warnings block
-        above it shrinks the image instead of pushing it past the border (M9).
+        above it shrinks the image instead of pushing it past the border.
         """
         return self.query_one("#preview-body", Vertical).content_region
 
@@ -521,7 +520,7 @@ class InspectTreeScreen(PanelScreen):
 
         # Before the mode branch, and MD mode only: in PDF mode the block would
         # displace the rendered page, so the mode shows the page and the
-        # file's `⚠` in the tree alone (M9).
+        # file's `⚠` in the tree alone.
         self._show_warnings(data.warnings if data is not None and self.mode == "md" else [])
 
         if data is None or data.kind == "dir":
@@ -608,8 +607,7 @@ class InspectTreeScreen(PanelScreen):
 
     def _open_md(self, source_path: Path) -> None:
         # nvim is optional (`doctor` says so), so its absence is a message —
-        # checked before suspending, so the screen never goes away at all
-        # (Sprint 6 M2, #9).
+        # checked before suspending, so the screen never goes away at all.
         if shutil.which("nvim") is None:
             self.app.notify(MSG_NO_NVIM, severity="warning")
             return
@@ -618,7 +616,7 @@ class InspectTreeScreen(PanelScreen):
             with self.app.suspend():
                 # Real tabs: a row's columns are tab-separated, and an `nvim`
                 # configured with `expandtab` would turn a hand-typed Tab into
-                # spaces the parser cannot read as columns (M9).
+                # spaces the parser cannot read as columns.
                 subprocess.run(NVIM_COMMAND + [str(source_path)])
             mtime_after = source_path.stat().st_mtime
         except (OSError, subprocess.SubprocessError) as exc:
@@ -642,7 +640,7 @@ class InspectTreeScreen(PanelScreen):
                 group="autocompile",
             )
             # The file the user just edited is re-read, and the whole tree
-            # with it (Sprint 6 M9): this is the moment the app "enters
+            # with it: this is the moment the app "enters
             # through" a hand edit. A non-trivial change — a category renamed,
             # added or removed — is on screen because the tree is rebuilt from
             # disk, and a trivial one redraws the same thing, which is what
@@ -740,7 +738,7 @@ class InspectTreeScreen(PanelScreen):
 
     def _refuse_name(self, name: str) -> bool:
         """Notify and return `True` if `name` can't be a name in the tree —
-        before anything touches the filesystem (Sprint 6 M2, #14)."""
+        before anything touches the filesystem."""
         problem = validate_name(name)
         if problem is None:
             return False
@@ -774,7 +772,7 @@ class InspectTreeScreen(PanelScreen):
         had_pdf = old_pdf.exists()
 
         # Move first, retitle after: a rename that fails must leave the header
-        # matching the filename the file still has (Sprint 6 M2, #14).
+        # matching the filename the file still has.
         old_path = data.path
         move(old_path, new_md)
         self._remap_pending_deletes(old_path, new_md)
@@ -782,7 +780,7 @@ class InspectTreeScreen(PanelScreen):
             retitled = _retitle(read_source(new_md), new_name)
         except SourceReadError as exc:
             # The file is renamed; its title can't be rewritten, and a
-            # recompile could only fail the same way (Sprint 8 M4).
+            # recompile could only fail the same way.
             if had_pdf:
                 old_pdf.unlink()
             self.app.notify(
@@ -807,7 +805,7 @@ class InspectTreeScreen(PanelScreen):
 
         Without this, a rename un-deletes the file in the tree and leaves the
         pending path aimed at whatever later occupies it — so the wrong file is
-        the one that goes on leaving the screen (Sprint 6 M1, #1).
+        the one that goes on leaving the screen.
         """
         for pending in self._pending_deletes:
             pending.remap(old_path, new_path)

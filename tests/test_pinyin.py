@@ -104,7 +104,7 @@ def test_guess(hanzi, expected):
     assert guess(hanzi) == expected
 
 
-# -- to_tone_mark_syllables (Sprint 5 M6) --------------------------------
+# -- to_tone_mark_syllables --------------------------------
 
 
 def test_to_tone_mark_syllables_splits_into_one_per_syllable():
@@ -138,7 +138,7 @@ def test_is_hanzi():
     assert not is_hanzi("5")
 
 
-# -- Sprint 6 M3 · #4: syllabic consonants ---------------------------------
+# -- Syllabic consonants ---------------------------------
 
 
 @pytest.mark.parametrize(
@@ -190,7 +190,7 @@ def test_nothing_pypinyin_guesses_makes_tone_marking_raise():
     assert unsupported == []
 
 
-# -- Sprint 6 M3 · #19: only hanzi contribute syllables --------------------
+# -- Only hanzi contribute syllables --------------------
 
 
 @pytest.mark.parametrize(
@@ -219,7 +219,7 @@ def test_a_value_already_on_disk_renders_as_if_freshly_guessed(stored, marked):
     assert to_tone_marks(stored) == marked
 
 
-# -- Sprint 8 M5: punctuation in the pinyin -----------------------------------
+# -- Punctuation in the pinyin -----------------------------------
 
 
 @pytest.mark.parametrize(
@@ -275,7 +275,7 @@ def test_display_reading_reports_an_unmarkable_syllable():
     assert unsupported == ["zz3"]
 
 
-# -- Sprint 8 M6: normalising a hand-typed reading ------------------------------
+# -- Normalising a hand-typed reading ------------------------------
 
 
 @pytest.mark.parametrize(

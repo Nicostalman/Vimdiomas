@@ -6,6 +6,5 @@ __pycache__/
 build/
 dist/
 .DS_Store
-postponedfeatures.md
 bug-report-2026-09-29.md
 bug-report.md

@@ -36,7 +36,7 @@ def sanitise_field_text(value: str) -> str:
 
     A tab pasted into a field would be written straight into a triad row and
     silently shift its columns — `苹果<TAB>apple` pasted from a spreadsheet
-    became a five-column row (Sprint 6 M1, #15). A newline or any other C0
+    became a five-column row. A newline or any other C0
     control character (and DEL) would corrupt the file in its own way.
 
     A space, not a deletion: the report's own case is a spreadsheet row, and
@@ -60,8 +60,8 @@ class TextField(Input):
 
     No `escape` binding of its own: it bubbles past this widget to the
     `Panel` it sits in (see `Panel`). shift+left/shift+right are bound to a
-    no-op, overriding `Input`'s own default (extend the text selection) —
-    dev feedback, hands-on: shift-arrows should mimic the letter panel-move
+    no-op, overriding `Input`'s own default (extend the text selection):
+    shift-arrows should mimic the letter panel-move
     keys (H/L/J/K) exactly, including doing nothing on content, rather than
     keep a widget-specific default alive underneath them. A class of its
     own anyway, so every field's look and any future shared behaviour live
@@ -124,8 +124,8 @@ class _SelectList(VimOptionList):
     """The list a `SelectField` deploys.
 
     `escape` collapses back to the field and is **not** allowed to bubble any
-    further: this is the content → field rung of the nesting ladder
-    (`design.md`), and only the field's own `escape` — inherited, unbound,
+    further: this is the content → field rung of the nesting ladder,
+    and only the field's own `escape` — inherited, unbound,
     falling through to the `Panel` — climbs past it.
     """
 
@@ -152,15 +152,13 @@ class _SelectList(VimOptionList):
 class SelectField(Vertical):
     """A field whose value is chosen from a list that deploys below it.
 
-    The dev's own description of the input-method question (Sprint 4 M6):
-    "inside each field a list will deploy with all available input methods
-    and the user will be able to choose the corresponding". It is a field
-    rather than a menu because it has a value the screen reads back, and it
-    deploys rather than sitting open because a screen asks two of these at
-    once and two permanently open lists would bury the button underneath
-    them.
+    Inside it, a list deploys with every available choice and the user picks
+    one. It is a field rather than a menu because it has a value the screen
+    reads back, and it deploys rather than sitting open because a screen asks
+    two of these at once and two permanently open lists would bury the button
+    underneath them.
 
-    It nests exactly as `design.md`'s model expects, adding one rung:
+    It nests like every other field, adding one rung:
     **list → field → panel → backpanel**. `enter` on the focused field
     deploys the list and focuses it; `enter` on an option takes it; `escape`
     on the list collapses without changing anything; `escape` on the
@@ -241,7 +239,7 @@ class SelectField(Vertical):
         self._render_display()
 
     def _render_display(self) -> None:
-        # Choices can be user text (Sprint 6 M2, #16).
+        # Choices can be user text.
         self.query_one(f"#{self._display_id}", Static).update(
             literal(f"{self.label}: {self._label_for(self._value)}")
         )
@@ -340,7 +338,7 @@ class Panel(_ScrollsFocusIntoView, Vertical):
     has focus.
 
     `escape` on an already-focused panel only reaches the backpanel when
-    `Backpanel.reachable()` says so — dev feedback, hands-on: a screen with
+    `Backpanel.reachable()` says so: a screen with
     only one panel (Browse, Inspect Tree) has nothing to gain by climbing
     further, the same reasoning that keeps a flat menu's `escape` from
     reaching the backpanel at all. See `Backpanel.reachable`.
@@ -394,23 +392,23 @@ class Backpanel(_ScrollsFocusIntoView, Container):
     panel, reached by `esc` from a panel and nowhere further up: `esc` on the
     backpanel itself is a no-op, deliberately swallowing the key rather than
     letting it bubble to the screen. Bordered (`.backpanel` in `app.tcss`)
-    with a border that's **always accent, regardless of focus** — dev
-    feedback, hands-on (Sprint 4 M5): unlike `Panel`, the backpanel is the
+    with a border that's **always accent, regardless of focus**:
+    unlike `Panel`, the backpanel is the
     one place where a focus change produced no visible change of its own,
     since every panel going dim already shows that focus left them. `H`/
     `L`/`J`/`K` and their shift-arrow equivalents jump straight to
-    the edge-most panel in that direction — dev feedback, hands-on: `enter`
+    the edge-most panel in that direction: `enter`
     already reached the first panel from here, and not being able to reach
     the *last* one directly, or move vertically, felt like a gap once there
     was a border making the backpanel a real place to be.
 
-    A screen with no `Panel` children at all — a flat menu, Sprint 4 M2 —
+    A screen with no `Panel` children at all — a flat menu —
     puts its content directly inside the backpanel instead. There being no
     panels already makes `focus_edge`/`neighbour` no-ops, with no
     special-casing needed.
 
     **The backpanel is only reachable via `escape` when the screen has more
-    than one panel** (`reachable()`) — dev feedback, hands-on: with zero
+    than one panel** (`reachable()`): with zero
     panels (a menu) or exactly one (Browse, Inspect Tree), there's nothing
     to gain by climbing there — no second panel to jump to, nothing else to
     see — so `escape` from the lone panel, or from a menu's content
@@ -580,8 +578,8 @@ class FormScreen(PanelScreen):
     field-cycling overrides. A subclass lists its content in tab order via
     `content_ids()`; nothing else is cycled.
 
-    Extracted from the wizard's `_WizardStep` (Sprint 4 M5) when Settings'
-    input-method screen needed exactly the same thing (M6).
+    Extracted from the wizard's `_WizardStep` when Settings'
+    input-method screen needed exactly the same thing.
     """
 
     BINDINGS = [
@@ -603,7 +601,7 @@ class FormScreen(PanelScreen):
 
 class MenuOption(Option):
     """A menu row that carries the sentence the menu's legend shows while the
-    row is highlighted (Sprint 6 M4). The description is required: a menu
+    row is highlighted. The description is required: a menu
     cannot be built from a plain `Option`, so a new menu can't leave its
     options undescribed (`MenuScreen.compose`)."""
 
@@ -621,10 +619,10 @@ class MenuScreen(PanelScreen):
     tree styling — the `backpanel-flat` CSS class carries this screen's
     layout (`app.tcss`); the border itself is just `Backpanel`'s own
     always-accent one, nothing extra needed for a flat menu. The list
-    itself has no border of its own (dev's call: the backpanel's own
+    itself has no border of its own (the backpanel's own
     border is enough, unlike Browse's results list, which keeps one).
 
-    `tab` is bound to a no-op — a bug caught in dev hands-on testing: with
+    `tab` is bound to a no-op — otherwise, with
     the `OptionList` as the only focusable content, Textual's default
     focus-chain cycling for `tab` moved focus off it and onto the
     `Backpanel` itself (also `can_focus=True`, and part of that chain),
@@ -676,7 +674,7 @@ class MenuScreen(PanelScreen):
         """Rebuild the list from `menu_options()` when the screen is shown
         again, so a menu built from the running config follows a change made
         on a screen above it — a language added in Settings reaches the
-        landing menu without a relaunch (Sprint 6 M7). Nothing happens, and
+        landing menu without a relaunch. Nothing happens, and
         nothing flickers, when the options are what they were."""
         option_list = self.query_one(VimOptionList)
         options = self.menu_options()

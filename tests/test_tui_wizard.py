@@ -89,7 +89,7 @@ def _patched_config_path(tmp_path, monkeypatch):
 
 @pytest.fixture(autouse=True)
 def _patched_user_bin(tmp_path, monkeypatch):
-    """Keep the wizard's final step (Sprint 4 M7) inside tmp_path.
+    """Keep the wizard's final step inside tmp_path.
 
     Autouse and unconditional: the step creates a symlink **and now appends
     to a shell config** on Finish, and a test must never be able to write
@@ -122,7 +122,7 @@ async def _advance_past_dependencies(pilot, monkeypatch, checks_fn=_all_ok_check
 
 
 def test_checks_text_shows_missing_and_nothing_else():
-    # Sprint 8 M3: no link, no command, no hint on how to get it.
+    # No link, no command, no hint on how to get it.
     lines = _checks_text(_blocked_checks()).plain.split("\n")
 
     assert lines[0] == "[required] pandoc     missing"
@@ -217,7 +217,7 @@ def test_checks_text_aligns_status_column():
 
 
 def test_checks_text_aligns_names_longer_than_ten():
-    """Linux's names run past the old fixed 10-character column (Sprint 5 M7)."""
+    """Linux's names run past the old fixed 10-character column."""
     checks = [
         _FakeCheck("pandoc", required=True, ok=True),
         _FakeCheck("Noto Serif CJK SC", required=True, ok=True),
@@ -487,7 +487,7 @@ async def _advance_through_input_methods(pilot):
         await pilot.click("#next-button")
         await pilot.pause()
     # The last input-method step now lands on the PATH step, which is what
-    # actually writes (Sprint 4 M7). Driven by key rather than click: the
+    # actually writes. Driven by key rather than click: the
     # step's report can wrap to several lines under a long tmp_path, which
     # pushes the button outside the 80x24 test screen.
     await pilot.press("enter")
@@ -607,7 +607,7 @@ async def test_one_input_method_step_per_language_in_order(monkeypatch, tmp_path
         await pilot.pause()
         assert pilot.app.screen.language == "German"
         # Every input-method step reads "Next" now: the PATH step is the
-        # last one, and the one that says Finish (Sprint 4 M7).
+        # last one, and the one that says Finish.
         assert pilot.app.screen.query_one("#next-button").label.plain == "Next"
 
         await pilot.click("#next-button")
@@ -674,7 +674,7 @@ async def test_nothing_is_written_until_the_last_input_method_step(
     monkeypatch, tmp_path, _patched_config_path
 ):
     """Tree folders and the config both moved off tree location and onto the
-    final step (Sprint 4 M6), so quitting from an input-method step still
+    final step, so quitting from an input-method step still
     leaves nothing behind — M5's standing rule."""
     root = tmp_path / "Trees"
     app = WizardApp()
@@ -765,7 +765,7 @@ async def test_choosing_from_the_deployed_list_changes_the_value(monkeypatch, tm
     assert app.return_value.languages[0].input_method == ENGLISH
 
 
-# --- the PATH step (Sprint 4 M7) -----------------------------------------
+# --- the PATH step -----------------------------------------
 
 
 async def _reach_path_step(pilot, monkeypatch, root, languages=("Chinese",)):
@@ -1006,7 +1006,7 @@ async def test_q_on_the_path_step_writes_nothing(
     assert not shell_config.exists()
 
 
-# -- Sprint 6 M1 · #7: the wizard stores an absolute tree root --------------
+# -- The wizard stores an absolute tree root --------------
 
 
 async def test_a_relative_root_is_stored_absolute(monkeypatch, tmp_path):
@@ -1060,7 +1060,7 @@ async def test_the_tree_is_found_from_a_different_working_directory(
     assert tree_root == launch_dir / "notebooks" / "tree-Chinese"
 
 
-# -- Sprint 6 M7: six languages, and what a language needs -------------------
+# -- Six languages, and what a language needs -------------------
 
 
 def _cjk_missing_checks():
@@ -1268,7 +1268,7 @@ async def test_a_full_run_choosing_italian_writes_its_tree_and_config(monkeypatc
     assert [language.name for language in load_config().languages] == ["Italian"]
 
 
-# -- Sprint 8 M3: step 1's Install missing -----------------------------------
+# -- Step 1's Install missing -----------------------------------
 
 
 def _keyed(name, key, ok, required=False, needed_for=()):

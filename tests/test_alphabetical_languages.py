@@ -1,4 +1,4 @@
-"""Every alphabetical language works on arrival (Sprint 6 M7): nothing is
+"""Every alphabetical language works on arrival: nothing is
 written for Italian, French, English or Spanish beyond their registry entry.
 
 Their Entry screen and PDFs run exactly German's code, which German's own

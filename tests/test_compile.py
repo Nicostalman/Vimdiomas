@@ -28,7 +28,7 @@ def _grammar_deck(deck: Deck) -> Deck:
         categories.insert(0, Category(name="G", entries=deck.uncategorized, grammar=True))
     return dataclasses.replace(deck, uncategorized=[], categories=categories)
 
-# Sprint 8 M5: the last column wraps at the width the others leave.
+# The last column wraps at the width the others leave.
 _GLOSS_COLUMN = r">{\raggedright\arraybackslash}p{\GlossColumn}"
 _THREE_COLUMNS = r"\begin{longtable}{l@{\hspace{2em}}l@{\hspace{2em}}" + _GLOSS_COLUMN + "}"
 _TWO_COLUMNS = r"\begin{longtable}{l@{\hspace{2em}}" + _GLOSS_COLUMN + "}"
@@ -114,7 +114,7 @@ def test_render_markdown_empty_category_is_bare_heading():
     assert "longtable" not in markdown
 
 
-# -- hanzi/pinyin pairing (Sprint 5 M6) ----------------------------------
+# -- hanzi/pinyin pairing ----------------------------------
 
 
 def test_pair_hanzi_pinyin_pairs_each_character_in_order():
@@ -239,7 +239,7 @@ def test_render_markdown_drops_the_grammar_marker_from_the_heading():
 
 
 def _conjunctions_deck():
-    """Shaped like the dev's real Grammar/Conjunctions.md: a grammar
+    """Shaped like a real Grammar/Conjunctions.md: a grammar
     category, an entry with no reading, an entry with a note, and an
     explanation between entries."""
     return Deck(
@@ -309,7 +309,8 @@ def test_render_markdown_grammar_category_block_ends_paragraph_with_entry_gap():
 
 
 def test_render_markdown_grammar_category_each_entries_block_is_noindent():
-    """A grammar entries block, like an explanation, is one raw LaTeX paragraph (M6) — unlike
+    """A grammar entries block, like an explanation, is one raw LaTeX
+    paragraph — unlike
     `_render_table`'s `longtable`, it's subject to \\parindent, so each
     block starts with an explicit \\noindent rather than relying on
     whatever heading (if any) precedes it."""
@@ -637,13 +638,12 @@ def test_compile_file_passes_cjk_font_to_pandoc(tmp_path, monkeypatch):
     assert f"cjkfont={CHARACTER_PHONETIC.cjk_font}" in args
 
 
-# -- Sprint 6 M2 · #12: a compile failure is per file ----------------------
+# -- A compile failure is per file ----------------------
 
 
 def _good_and_bad(tree_root):
     """A good file and one xelatex rejects: a NUL byte in a hand-edited row,
-    which the form cannot produce (M1, #15) and xelatex refuses outright.
-    (M2 used #13's `C:\\new` heading here, until M3 fixed it.)"""
+    which the form cannot produce and xelatex refuses outright."""
     vocab = tree_root / "Vocabulary"
     vocab.mkdir(parents=True, exist_ok=True)
     good = vocab / "A-good.md"
@@ -774,7 +774,7 @@ def test_real_xelatex_failure_is_reported_next_to_a_real_success(tmp_path):
     assert "invalid character" in failure.message
 
 
-# -- Sprint 6 M3 · #10: single-pass LaTeX escaping -------------------------
+# -- Single-pass LaTeX escaping -------------------------
 
 
 def test_escape_a_backslash_once():
@@ -791,7 +791,7 @@ def test_escape_every_special_character_at_once():
     )
 
 
-# -- Sprint 6 M3 · #13 and #5: headings and the title ----------------------
+# -- Headings and the title ----------------------
 
 _PUNCTUATED_NAMES = ["Food {#drinks}", "Level 2 #", "*Very* common", "C:\\new words", "a_b_c", "100$"]
 
@@ -849,8 +849,7 @@ def test_yaml_title(title, rendered):
 
 def test_ordinary_output_is_unchanged():
     """No punctuation in the title or headings: the intermediate markdown is
-    exactly this, so ordinary files keep their stamps. (Sprint 8 M5 changed
-    it once, for the measured columns.)"""
+    exactly this, so ordinary files keep their stamps."""
     deck = Deck(
         title="Food",
         categories=[Category(name="Meat", entries=[Entry("牛肉", "niu2rou4", "beef")])],
@@ -936,7 +935,7 @@ def test_a_literal_backslash_prints_as_a_backslash(tmp_path):
     assert "{}" not in text
 
 
-# -- Sprint 6 M3 · #4 and #19 through the renderer -------------------------
+# -- #4 and #19 through the renderer -------------------------
 
 
 def test_pair_hanzi_pinyin_leaves_latin_unpaired():
@@ -998,7 +997,7 @@ def test_syllabic_consonants_and_mixed_words_compile(tmp_path, grammar):
     assert "Txù" not in text
 
 
-# -- Sprint 6 M3 · #11: every compile path records its stamp ---------------
+# -- Every compile path records its stamp ---------------
 
 
 def test_compile_file_alone_records_its_stamp(tmp_path, monkeypatch):
@@ -1059,7 +1058,7 @@ def test_compile_autocompile_revert_compile_rebuilds(tmp_path, monkeypatch):
     assert "pork" not in notebook_file.read_text(encoding="utf-8")
 
 
-# -- Sprint 6 M5: the compiler takes the language's kind ---------------------
+# -- The compiler takes the language's kind ---------------------
 
 
 def test_the_stamp_of_a_chinese_render_is_what_it_was_before_kinds():
@@ -1080,7 +1079,7 @@ def test_the_stamp_changes_with_the_kinds_font():
     )
 
 
-# -- Sprint 6 M6: the alphabetical renderer ---------------------------------
+# -- The alphabetical renderer ---------------------------------
 
 
 def _german_deck():
@@ -1242,7 +1241,7 @@ def test_a_german_file_with_umlauts_and_sharp_s_prints_them(tmp_path):
     assert "Straße" in text and "Übung" in text
 
 
-# -- Sprint 6 M6: a row too long for the columns is an exception, for every kind
+# -- A row too long for the columns is an exception, for every kind
 
 
 _LONG_WORD = "Donaudampfschifffahrtsgesellschaftskapitänsmütze"
@@ -1269,7 +1268,7 @@ def test_exception_rows_takes_a_word_wider_than_the_cap_even_if_the_table_fits()
 
 
 def test_exception_rows_never_takes_a_row_for_its_translation():
-    # Sprint 8 M5: the translation wraps in its own column.
+    # The translation wraps in its own column.
     assert compile_module._exception_rows([[3.0, 34.0], [4.0, 80.0]]) == set()
     assert compile_module._exception_rows([[3.0, 5.0, 80.0]]) == set()
 
@@ -1373,7 +1372,7 @@ def test_a_chinese_row_whose_reading_crowds_the_gloss_is_an_exception_spanning_t
     assert r"{\Large 你好} & nǐhǎo & hello \\" in markdown
 
 
-# The dev's screenshot rows, 2026-10-30 (Sprint 8 M5).
+# Rows from a real notebook.
 _PLASTICO = [
     Entry("塑膠", "su4jiao1", "plástico"),
     Entry("瓶裝", "ping2zhuang1", "embotellado", note="塑膠瓶裝的飲料: bebida embotellada en plástico"),
@@ -1479,7 +1478,7 @@ def _word_left_edges_pt(pdf_path):
 
 @pytest.mark.integration
 def test_the_screenshot_rows_compile_for_real_in_aligned_columns(tmp_path):
-    """Sprint 8 M5: every row's pinyin starts at one x and every gloss at
+    """Every row's pinyin starts at one x and every gloss at
     another, long notes included, all inside the margins."""
     rows = "".join(
         f"{entry.word}\t{entry.reading}\t{entry.translation}\n"
@@ -1548,7 +1547,7 @@ def test_forget_tree_does_not_rewrite_an_unaffected_cache(tmp_path):
     assert compile_module.CACHE_PATH.stat().st_mtime_ns == before
 
 
-# -- Sprint 6 M9: a hand-edited file compiles, and says what it holds --------
+# -- A hand-edited file compiles, and says what it holds --------
 
 
 WARNED_SOURCE = (
@@ -1557,8 +1556,7 @@ WARNED_SOURCE = (
 
 
 def test_a_file_outside_the_format_still_compiles_and_is_reported(tmp_path, monkeypatch):
-    """Nothing is blocked: the PDF is written and the warnings come with it
-    (requirements.md §6)."""
+    """Nothing is blocked: the PDF is written and the warnings come with it."""
     tree_root = tmp_path / "tree-Chinese"
     source_file, notebook_file = _make_source(tree_root, WARNED_SOURCE)
 
@@ -1610,7 +1608,7 @@ def test_a_file_level_warning_has_no_line_number(tmp_path, monkeypatch):
 
 def test_a_renamed_category_rebuilds_the_file(tmp_path, monkeypatch):
     """A non-trivial hand change reaches the PDF, because every Compile
-    re-renders every file and the stamp is of the markdown (M4, M9 §3)."""
+    re-renders every file and the stamp is of the markdown."""
     tree_root = tmp_path / "tree-Chinese"
     source_file, notebook_file = _make_source(tree_root, "# Food\n\n## Meat\n\n牛肉\tniu2rou4\tbeef\n")
     calls = []
@@ -1633,7 +1631,7 @@ def test_a_renamed_category_rebuilds_the_file(tmp_path, monkeypatch):
     assert "## Protein" in calls[-1] and report.warnings == []
 
 
-# -- Sprint 7 M2: curly-quote spacing
+# -- Curly-quote spacing
 
 
 @pytest.mark.parametrize(
@@ -1674,7 +1672,7 @@ def test_an_entrys_straight_quotes_are_curled_in_every_field(kind, grammar):
     markdown = render_markdown(_grammar_deck(deck) if grammar else deck, kind=kind)
     assert '"' not in markdown
     assert r"\textit{(“b” c)}" in markdown
-    # A vocabulary word is also measured (Sprint 8 M5): one more occurrence.
+    # A vocabulary word is also measured: one more occurrence.
     assert markdown.count("a “b” c") == (1 if grammar and kind.has_reading else 2 if grammar else 3)
 
 
@@ -1827,7 +1825,7 @@ def test_the_xecjk_patch_is_inside_the_cjk_conditional():
     assert "xeCJKDeclareCharClass" not in template[:start] + template[end:]
 
 
-# -- Sprint 8 M4: an unreadable source is a failure of that file -------------
+# -- An unreadable source is a failure of that file -------------
 
 BAD_BYTES = b"# Bad\n\xff\n"
 

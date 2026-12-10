@@ -42,7 +42,7 @@ class _HostApp(App):
 class _Calls:
     """A view onto the recorded `switch_to` arguments, counting only the
     ones for a given source — the switch used to be two separate functions
-    (Sprint 2) and is one config-driven call since Sprint 4 M6, so the tests
+    and is now one config-driven call, so the tests
     that predate it keep asserting per-source with no rewrite."""
 
     def __init__(self, recorded: list[str], source_id: str) -> None:
@@ -77,7 +77,7 @@ def _find_one(node, kind, file_name=None, category_name=None):
 def _select(tree, node):
     """Move the cursor to `node`, expanding its ancestors first.
 
-    File nodes start collapsed (M3), so a node under one isn't in the tree's
+    File nodes start collapsed, so a node under one isn't in the tree's
     rendered lines until its parent is expanded — `Tree.move_cursor` on a
     hidden node silently resets the cursor instead of moving it.
     """
@@ -899,7 +899,7 @@ async def test_os_focus_roundtrip_does_not_reswitch_input_method(source_tree, mo
 async def test_unconfigured_language_switches_nothing(source_tree, monkeypatch):
     """With no input methods in the config — the only real case being a
     machine with none enabled — focusing hanzi must not reach the platform
-    layer at all (Sprint 4 M6). Patched one level deeper than the other
+    layer at all. Patched one level deeper than the other
     input-method tests, at `input_method`'s own call into the platform, so
     the no-op is verified end to end rather than at the screen's boundary.
     """
@@ -1150,7 +1150,7 @@ def test_explanation_paragraphs(text, paragraphs):
     assert explanation_paragraphs(text) == paragraphs
 
 
-# -- Sprint 6 M1 · #2: an entry with an empty translation round-trips -------
+# -- An entry with an empty translation round-trips -------
 
 
 async def test_entry_with_an_empty_translation_saves_and_reloads(source_tree):
@@ -1201,7 +1201,7 @@ async def test_grammar_entry_with_an_empty_translation_saves_and_reloads(grammar
         assert added.translation == ""
 
 
-# -- Sprint 6 M1 · #15: a pasted tab can't shift the columns ---------------
+# -- A pasted tab can't shift the columns ---------------
 
 
 async def test_pasted_tab_in_hanzi_keeps_the_row_three_columns(source_tree):
@@ -1279,7 +1279,7 @@ async def test_pasted_tab_in_category_name_becomes_a_space(source_tree):
         assert "Dairy stuff" in [c.name for c in deck.categories]
 
 
-# -- Sprint 6 M1 · #8: `Tags` is refused as a category name ----------------
+# -- `Tags` is refused as a category name ----------------
 
 
 @pytest.mark.parametrize("typed", ["Tags", "  Tags  "])
@@ -1376,7 +1376,7 @@ async def test_lowercase_tags_is_an_ordinary_category_name(source_tree):
         assert [e.word for e in category.entries] == ["标签"]
 
 
-# -- Sprint 6 M1 · #18: a duplicate category name selects the existing one --
+# -- A duplicate category name selects the existing one --
 
 
 async def test_duplicate_category_name_selects_the_existing_category(
@@ -1475,7 +1475,7 @@ async def test_category_names_differing_only_in_case_are_both_created(source_tre
         assert [c.name for c in deck.categories] == ["Meat", "meat"]
 
 
-# -- Sprint 6 M2 · #16: bracket text is text, not markup -------------------
+# -- Bracket text is text, not markup -------------------
 
 
 @pytest.fixture
@@ -1562,7 +1562,7 @@ async def test_a_bracket_explanation_is_saved_literally(bracket_tree):
 async def test_autocompiling_a_syllabic_consonant_raises_nothing_and_records(
     source_tree, monkeypatch
 ):
-    """Sprint 6 M3, #4 and #11: `嗯` guesses to `n2`, which the tone renderer
+    """`嗯` guesses to `n2`, which the tone renderer
     used to reject with a ValueError nothing caught; and the autocompile
     that follows records its stamp, so a later Compile knows what is in the
     PDF. Only pandoc is faked — the real render and the real cache run."""
@@ -1599,7 +1599,7 @@ async def test_autocompiling_a_syllabic_consonant_raises_nothing_and_records(
 
 
 async def test_the_guess_keeps_the_words_slashes(source_tree):
-    """Sprint 8 M5: 小/中/大號 guesses to `xiao3/zhong1/da4hao4`."""
+    """小/中/大號 guesses to `xiao3/zhong1/da4hao4`."""
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -1612,7 +1612,7 @@ async def test_the_guess_keeps_the_words_slashes(source_tree):
         assert pilot.app.screen.query_one("#reading").value == "xiao3/zhong1/da4hao4"
 
 
-# -- Sprint 6 M5: the form is built from the language's kind -------------------
+# -- The form is built from the language's kind -------------------
 
 
 async def test_chinese_placeholders_are_hanzi_and_pinyin(source_tree):
@@ -1625,7 +1625,7 @@ async def test_chinese_placeholders_are_hanzi_and_pinyin(source_tree):
 
 async def test_a_kind_without_a_reading_composes_no_reading_field(source_tree):
     """An alphabetical notebook's Entry: no reading field, nothing guessed, and
-    the two-column row on disk (Sprint 6 M6)."""
+    the two-column row on disk."""
     app = _HostApp(source_tree, kind=ALPHABETICAL)
     async with app.run_test() as pilot:
         screen = pilot.app.screen
@@ -1658,7 +1658,7 @@ async def test_a_kind_without_a_reading_composes_no_reading_field(source_tree):
 async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change(
     tmp_path, monkeypatch
 ):
-    """Sprint 6 M5's done-when: a character-and-phonetic language added only to
+    """A character-and-phonetic language added only to
     the registry is functional on the landing menu, and its notebook behaves
     as Chinese's does — Entry guesses pinyin, writes the same row, and Compile
     hands pandoc the CJK font. Nothing outside the monkeypatched table
@@ -1734,7 +1734,7 @@ async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change
         assert f"cjkfont={CHARACTER_PHONETIC.cjk_font}" in pandoc_calls[0]
 
 
-# -- Sprint 6 M6: the German notebook ---------------------------------------
+# -- The German notebook ---------------------------------------
 
 
 @pytest.fixture
@@ -1911,12 +1911,12 @@ async def test_leaving_a_german_notebook_autocompiles_with_the_alphabetical_kind
     ]
 
 
-# -- Sprint 6 M9: manual editing checks -------------------------------------
+# -- Manual editing checks -------------------------------------
 #
 # Entry carries the same marker as Inspect Tree, and its tree is built from
 # the file each time the screen is opened — which is what makes a non-trivial
 # hand change (a category renamed, added or removed) reach the form without a
-# relaunch (requirements.md §§3, 5).
+# relaunch.
 
 
 async def test_a_warned_file_is_marked_in_entrys_tree(source_tree):
@@ -1959,7 +1959,7 @@ async def test_a_category_added_by_hand_appears_without_relaunching(source_tree)
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         # The screen is open; the file changes underneath it in another
-        # terminal. The app does not notice — that is the dev's own rule.
+        # terminal. The app does not notice, by design.
         path.write_text(
             path.read_text(encoding="utf-8") + "\n## Snacks\n\n薯片\tshu3pian4\tchips\n",
             encoding="utf-8",
@@ -2003,7 +2003,7 @@ async def test_a_create_into_a_hand_edited_file_keeps_the_hand_edits(source_tree
     assert warnings == []
 
 
-# -- Sprint 8 M4: a file that went bad after the tree was built ------------
+# -- A file that went bad after the tree was built ------------
 
 BAD_BYTES = b"# Bad\n\xff\n"
 
@@ -2081,7 +2081,7 @@ async def test_an_explanation_in_a_file_that_went_bad_notifies_and_writes_nothin
         assert pilot.app.screen.query_one("#word").value == "但是"
 
 
-# -- Sprint 8 M6: Pinyin editable by hand --------------------------------------
+# -- Pinyin editable by hand --------------------------------------
 
 
 async def _on_meat(pilot):
@@ -2461,3 +2461,199 @@ async def test_a_duplicate_name_selects_the_existing_category_with_its_own_type(
         assert path.read_text(encoding="utf-8") == before
         assert screen._active_target.category_name == "Food"
         assert screen._active_target.grammar is False
+
+
+# -- n / m and moving a category (o) ----------------------------------------
+
+
+@pytest.fixture
+def ordered_tree(tmp_path):
+    """One file with three vocabulary categories and a grammar one, as in
+    the move examples: (uncategorized), A, B, C, D [grammar], (new category)."""
+    vocab = tmp_path / "Vocabulary"
+    vocab.mkdir()
+    (vocab / "F.md").write_text(
+        "# F\n\n"
+        "## A\n\n一\tyi1\tone\n\n"
+        "## B\n\n二\ter4\ttwo\n\n"
+        "## C\n\n三\tsan1\tthree\n\n"
+        "## D [grammar]\n\nA rule.\n\n"
+        "## E [grammar]\n\n四\tsi4\tfour\n",
+        encoding="utf-8",
+    )
+    (vocab / "Other.md").write_text("# Other\n\n## X\n\n五\twu3\tfive\n", encoding="utf-8")
+    return tmp_path
+
+
+def _file_children(tree, file_name):
+    file_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == file_name)
+    return [str(c.label).replace(" · grammar", "") for c in file_node.children]
+
+
+def _headings(path):
+    return [line for line in path.read_text(encoding="utf-8").splitlines() if line.startswith("## ")]
+
+
+async def _grab(pilot, tree, category_name):
+    _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name=category_name))
+    await pilot.pause()
+    await pilot.press("o")
+    await pilot.pause()
+
+
+async def test_grab_move_down_and_drop_reorders_the_file(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "A")
+        assert tree.grabbing
+        await pilot.press("j")
+        await pilot.pause()
+        # Not written until it's dropped.
+        assert _headings(ordered_tree / "Vocabulary" / "F.md")[:3] == ["## A", "## B", "## C"]
+        await pilot.press("o")
+        await pilot.pause()
+
+        assert not tree.grabbing
+        assert _file_children(tree, "F.md") == [
+            "(uncategorized)", "B", "A", "C", "D", "E", "(new category)",
+        ]
+        assert _headings(ordered_tree / "Vocabulary" / "F.md") == [
+            "## B", "## A", "## C", "## D [grammar]", "## E [grammar]",
+        ]
+        # The category moved with everything in it.
+        deck, _ = parse((ordered_tree / "Vocabulary" / "F.md").read_text(), "F", kind=CHARACTER_PHONETIC)
+        assert [e.word for e in deck.categories[1].entries] == ["一"]
+        assert tree.cursor_node.data.category_name == "A"
+
+
+async def test_vocabulary_category_stays_between_uncategorized_and_grammar(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "B")
+        await pilot.press("k", "k", "k")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[:4] == ["(uncategorized)", "B", "A", "C"]
+        await pilot.press("j", "j", "j", "j")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[:5] == ["(uncategorized)", "A", "C", "B", "D"]
+        await pilot.press("o")
+        await pilot.pause()
+        assert _headings(ordered_tree / "Vocabulary" / "F.md")[:3] == ["## A", "## C", "## B"]
+
+
+async def test_grammar_category_stays_between_vocabulary_and_new_category(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "E")
+        await pilot.press("j")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[-2:] == ["E", "(new category)"]
+        await pilot.press("k", "k", "k")
+        await pilot.pause()
+        assert _file_children(tree, "F.md")[3:6] == ["C", "E", "D"]
+        await pilot.press("o")
+        await pilot.pause()
+        assert _headings(ordered_tree / "Vocabulary" / "F.md")[3:] == ["## E [grammar]", "## D [grammar]"]
+
+
+async def test_escape_cancels_the_move(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        before = (ordered_tree / "Vocabulary" / "F.md").read_text()
+        await _grab(pilot, tree, "A")
+        await pilot.press("j", "j")
+        await pilot.press("escape")
+        await pilot.pause()
+        assert not tree.grabbing
+        assert _file_children(tree, "F.md")[1:4] == ["A", "B", "C"]
+        assert tree.cursor_node.data.category_name == "A"
+        assert (ordered_tree / "Vocabulary" / "F.md").read_text() == before
+        # Focus stayed on the tree: escape was the cancel, not a panel climb.
+        assert pilot.app.focused is tree
+
+
+async def test_dropping_in_place_writes_nothing(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        path = ordered_tree / "Vocabulary" / "F.md"
+        mtime = path.stat().st_mtime_ns
+        await _grab(pilot, tree, "B")
+        await pilot.press("j", "k", "o")
+        await pilot.pause()
+        assert path.stat().st_mtime_ns == mtime
+
+
+async def test_cursor_cannot_leave_the_grabbed_category(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "A")
+        await pilot.press("end")
+        await pilot.press("home")
+        await pilot.press("enter")
+        await pilot.pause()
+        assert tree.grabbing
+        assert tree.cursor_node.data.category_name == "A"
+        assert pilot.app.focused is tree
+
+
+async def test_o_on_a_non_category_grabs_nothing(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "uncategorized", file_name="F.md"))
+        await pilot.pause()
+        await pilot.press("o")
+        await pilot.pause()
+        assert not tree.grabbing
+
+
+async def test_n_creates_a_directory_at_the_root(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        tree.focus()
+        await pilot.press("n")
+        await pilot.pause()
+        await pilot.press(*"Nuevo", "enter")
+        await pilot.pause()
+        await pilot.pause()
+        assert (ordered_tree / "Nuevo").is_dir()
+        assert tree.cursor_node.data.dir_path == ordered_tree / "Nuevo"
+
+
+async def test_m_creates_a_file_beside_the_cursors_file(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name="B"))
+        await pilot.pause()
+        await pilot.press("m")
+        await pilot.pause()
+        await pilot.press(*"Drinks", "enter")
+        await pilot.pause()
+        await pilot.pause()
+        new_md = ordered_tree / "Vocabulary" / "Drinks.md"
+        assert new_md.read_text(encoding="utf-8") == "# Drinks\n"
+        assert tree.cursor_node.data.file_path == new_md
+        # The file that was open stays open.
+        f_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == "F.md")
+        assert f_node.is_expanded
+
+
+async def test_n_typed_in_a_field_is_text_not_a_new_directory(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name="A"))
+        await pilot.pause()
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("n", "m", "o")
+        await pilot.pause()
+        assert pilot.app.screen.query_one("#word", Input).value == "nmo"

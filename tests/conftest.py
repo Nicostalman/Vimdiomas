@@ -29,8 +29,8 @@ def pytest_collection_modifyitems(config, items):
 
 @pytest.fixture(autouse=True)
 def _isolated_compile_cache(tmp_path):
-    """Every test gets its own compile cache, never the dev's real one: since
-    Sprint 6 M3 (#11) every compile records its stamp, including the
+    """Every test gets its own compile cache, never the real one: every
+    compile records its stamp, including the
     autocompiles the TUI tests trigger.
 
     Set and restored by hand rather than through `monkeypatch`: requesting
@@ -75,8 +75,8 @@ def _no_real_pandoc(request):
 
 @pytest.fixture(autouse=True)
 def _no_legacy_migration():
-    """`main()` migrates the pre-rename paths under the real home folder
-    (Sprint 7 M6); a test that calls it must never move the dev's config."""
+    """`main()` migrates the pre-rename paths under the real home folder; a
+    test that calls it must never move the real config."""
     from vimdiomas import cli as main_module
 
     original = main_module.migrate_legacy_paths
@@ -88,7 +88,7 @@ def _no_legacy_migration():
 @pytest.fixture(autouse=True)
 def _no_path_extension():
     """`main()` extends the process's `PATH` with the package manager's
-    directories (Sprint 8 M3); a test that calls it must not change the real
+    directories; a test that calls it must not change the real
     environment for the tests after it."""
     from vimdiomas import cli as main_module
 

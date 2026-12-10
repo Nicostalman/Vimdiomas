@@ -81,7 +81,7 @@ async def test_q_on_landing_menu_exits_the_app(config):
         assert not pilot.app.is_running
 
 
-# -- Sprint 6 M4: the legend -------------------------------------------------
+# -- The legend -------------------------------------------------
 
 
 async def _legend_texts(pilot, count):
@@ -106,7 +106,7 @@ async def test_landing_legend_describes_each_option_as_it_is_highlighted(config)
         ]
 
 
-# -- Sprint 6 M5: a language that isn't in the registry --------------------
+# -- A language that isn't in the registry --------------------
 
 
 async def test_an_unregistered_language_is_listed_and_opens_the_placeholder(tmp_path):

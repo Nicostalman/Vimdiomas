@@ -1,4 +1,4 @@
-"""The entry point: the support gate (Sprint 8 M1), then the real `main` in
+"""The entry point: the support gate, then the real `main` in
 `cli.py`.
 
 The gate runs before `cli` is imported because `cli`'s imports are what reach

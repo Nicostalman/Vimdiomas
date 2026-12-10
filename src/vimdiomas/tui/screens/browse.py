@@ -35,7 +35,7 @@ PLACEHOLDER_FILENAME = "Filter by filename"
 PLACEHOLDER_CONTENT = "Search entries and categories"
 
 # A field cut for space never goes below one cell of real content plus the
-# trailing "…" (M3, requirements.md §3.5).
+# trailing "…".
 MIN_FIELD_WIDTH = 2
 
 MINIMUM_RESULTS_WIDTH = 8
@@ -63,8 +63,8 @@ def open_pdf(path: Path) -> None:
 
 
 def hit_fields(hit: ContentHit, kind: LanguageKind) -> list[str]:
-    """The field strings `format_row` lays out for `hit` (requirements.md
-    §3.5): a category is its bare name; an entry is its word,
+    """The field strings `format_row` lays out for `hit`:
+    a category is its bare name; an entry is its word,
     reading (tone-marked, Chinese kinds only) and translation, with any
     empty one dropped."""
     if hit.kind == "category":
@@ -78,14 +78,14 @@ def hit_fields(hit: ContentHit, kind: LanguageKind) -> list[str]:
 
 def hit_style(hit: ContentHit) -> str:
     """The style `format_row` gives `hit`'s fields: a category name is
-    bold, which is what sets it apart from an entry (requirements.md
-    §3.5). An entry has none."""
+    bold, which is what sets it apart from an entry.
+    An entry has none."""
     return "bold" if hit.kind == "category" else ""
 
 
 def hit_location(hit: ContentHit) -> str:
     """`hit`'s location string: the file, then its category if it has one,
-    joined by ` › ` (requirements.md §3.5). A hit that *is* a category row
+    joined by ` › `. A hit that *is* a category row
     never repeats its own name here."""
     parts = [hit.file_label]
     if hit.category:
@@ -146,7 +146,7 @@ def _shrink_widths(natural: list[int], budget: int, minimum: int) -> list[int]:
 
 
 def format_row(fields: list[str], location: str, width: int, *, style: str = "") -> Text:
-    """One result row (requirements.md §3.5): `fields` joined by two spaces,
+    """One result row: `fields` joined by two spaces,
     in `style` if given, then `location` dim, separated by at least two
     spaces and aligned to the right edge of `width` cells.
 
