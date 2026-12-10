@@ -34,6 +34,8 @@ STDERR_TAIL_LINES = 10
 # last entry, which ends the paragraph and so takes a plain \vspace.
 GRAMMAR_PINYIN_GAP = "0.4em"
 GRAMMAR_ENTRY_GAP = "1.8em"
+# Where a grammar block may break the page: after an entry's last line.
+ENTRY_BREAK = r"\vadjust{\penalty0}"
 # Space below a grammar explanation, before the entry or explanation after it.
 GRAMMAR_EXPLANATION_GAP = "1em"
 
@@ -323,7 +325,12 @@ def _render_grammar_table(
     its first line, so `\\noindent` is explicit here rather than relying on
     the heading that (usually, but not always — e.g. `deck.uncategorized`)
     precedes it to suppress it."""
-    lines = ["```{=latex}", r"\noindent%"]
+    # No page break between the lines of the block (`\\interlinepenalty`),
+    # except where an entry ends: each entry's lines, a long sentence wrapped
+    # over several among them, stay on one page, and the hanzi never sit at
+    # the foot of a page with their translation on the next. The allowed break
+    # comes before the entry gap, which a page break then discards.
+    lines = ["```{=latex}", r"\noindent\interlinepenalty=10000%"]
     for entry in map(_curl_entry, entries):
         if kind.has_reading:
             pairs = _pair_hanzi_pinyin(entry.word, entry.reading, unsupported=unsupported)
@@ -336,13 +343,17 @@ def _render_grammar_table(
         entry_lines = [_escape(entry.translation)]
         if entry.note:
             entry_lines.append(f"\\textit{{({_escape(entry.note)})}}")
-        lines.append(f"{hanzi_line} \\\\[{GRAMMAR_PINYIN_GAP}]")
-        lines.extend(f"{line} \\\\" for line in entry_lines[:-1])
-        lines.append(f"{entry_lines[-1]} \\\\[{GRAMMAR_ENTRY_GAP}]")
+        # `\\*` rather than `\\`: the gap a line break adds is glue right
+        # after the line, which would be a place to break the page of its own.
+        lines.append(f"{hanzi_line} \\\\*[{GRAMMAR_PINYIN_GAP}]")
+        lines.extend(f"{line} \\\\*" for line in entry_lines[:-1])
+        lines.append(f"{entry_lines[-1]} {ENTRY_BREAK}\\\\[{GRAMMAR_ENTRY_GAP}]")
     # A line break right before the paragraph ends would add an empty line on
     # top of the gap, so the block's last entry ends the paragraph instead —
     # the gap before a following heading then matches the gap between entries.
-    lines[-1] = f"{entry_lines[-1]}\\par\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
+    lines[-1] = (
+        f"{entry_lines[-1]}\\par\\interlinepenalty=0\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
+    )
     lines.append("```")
     return lines
 
@@ -375,11 +386,13 @@ def _render_grammar_items(
 
 def _render_explanation(explanation: Explanation) -> list[str]:
     """One explanation as a raw-LaTeX paragraph: body text, not indented, and
-    a gap below it before whatever follows (`GRAMMAR_EXPLANATION_GAP`)."""
+    a gap below it before whatever follows (`GRAMMAR_EXPLANATION_GAP`). The
+    page never breaks right after it, so it is not left at the foot of a page
+    apart from the entry it introduces."""
     text = _escape(_curl_quotes(explanation.text))
     return [
         "```{=latex}",
-        rf"\noindent {text}\par\vspace{{{GRAMMAR_EXPLANATION_GAP}}}",
+        rf"\noindent {text}\par\nopagebreak\vspace{{{GRAMMAR_EXPLANATION_GAP}}}",
         "```",
     ]
 

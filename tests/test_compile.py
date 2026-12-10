@@ -178,7 +178,7 @@ def test_render_markdown_explanation_is_an_unindented_escaped_paragraph():
     )
     markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
     gap = compile_module.GRAMMAR_EXPLANATION_GAP
-    assert rf"\noindent Use “A \& B” 50\%\par\vspace{{{gap}}}" in markdown
+    assert rf"\noindent Use “A \& B” 50\%\par\nopagebreak\vspace{{{gap}}}" in markdown
 
 
 def test_render_markdown_has_no_level_three_headings():
@@ -264,7 +264,7 @@ def test_render_markdown_grammar_category_emits_hanzipinyin_not_longtable():
 
     assert r"\HanziPinyin" in markdown
     assert "longtable" not in markdown
-    assert f"\\\\[{compile_module.GRAMMAR_PINYIN_GAP}]" in markdown
+    assert f"\\\\*[{compile_module.GRAMMAR_PINYIN_GAP}]" in markdown
     assert f"\\\\[{compile_module.GRAMMAR_ENTRY_GAP}]" in markdown
 
 
@@ -273,8 +273,24 @@ def test_render_markdown_grammar_category_note_gets_its_own_line():
     (M6, second manual pass), and closes the entry with the large gap."""
     lines = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC).splitlines()
 
-    translation = lines.index(r"ok then \\")
+    translation = lines.index(r"ok then \\*")
     assert lines[translation + 1].startswith(r"\textit{(test none)}")
+
+
+def test_render_markdown_grammar_entry_never_breaks_the_page_inside_itself():
+    """The block forbids a page break between its lines (`\\interlinepenalty`
+    and `\\\\*`, whose gap would otherwise be a breakpoint of its own) except
+    where an entry ends, so the hanzi never sit at the foot of a page with
+    their translation on the next."""
+    lines = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC).splitlines()
+    pinyin_gap = compile_module.GRAMMAR_PINYIN_GAP
+    entry_gap = compile_module.GRAMMAR_ENTRY_GAP
+
+    head = next(line for line in lines if line.startswith(r"\HanziPinyin{好}"))
+    assert head.endswith(rf" \\*[{pinyin_gap}]")
+    assert r"ok then \\*" in lines  # translation, then its note
+    assert rf"ellipsis {compile_module.ENTRY_BREAK}\\[{entry_gap}]" in lines
+    assert lines[lines.index("```{=latex}") + 1] == r"\noindent\interlinepenalty=10000%"
 
 
 def test_render_markdown_grammar_category_block_ends_paragraph_with_entry_gap():
@@ -289,7 +305,7 @@ def test_render_markdown_grammar_category_block_ends_paragraph_with_entry_gap():
     assert len(entry_blocks) == 2
     for block in entry_blocks:
         last_line = block.split("```")[0].rstrip().splitlines()[-1]
-        assert last_line.endswith(rf"\par\vspace{{{gap}}}")
+        assert last_line.endswith(rf"\par\interlinepenalty=0\vspace{{{gap}}}")
 
 
 def test_render_markdown_grammar_category_each_entries_block_is_noindent():
@@ -381,6 +397,40 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
     assert "ok then" in text
     assert "Joins two words." in text
     assert "[grammar]" not in text
+
+
+@pytest.mark.integration
+def test_a_grammar_entry_is_never_split_across_pages(tmp_path):
+    """Entries of mixed length (some wrapping over several lines, some with a
+    note) and explanations of mixed length, over several pages: each page
+    holds every pinyin syllable and note of the entries whose translation it
+    holds, so no entry starts on one page and ends on the next."""
+    pypdf = pytest.importorskip("pypdf")
+    rows = []
+    for index in range(60):
+        if index % 5 == 0:
+            rows.append("\n" + "Intro " * (3 + index * 11 % 40) + "\n")
+        units = 1 + index * 7 % 30
+        rows.append(
+            "字" * units + "\t" + "zi4" * units
+            + f"\tT{index:03d}k{units:02d} " + "palabra " * (index * 13 % 25)
+        )
+        if index % 3 == 0:
+            rows.append(f"    *N{index:03d}*")
+    source = tmp_path / "G.md"
+    source.write_text("# G\n\n## Many [grammar]\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
+    pdf = tmp_path / "G.pdf"
+
+    compile_file(source, pdf, kind=CHARACTER_PHONETIC)
+
+    pages = [page.extract_text() for page in pypdf.PdfReader(str(pdf)).pages]
+    assert len(pages) > 1
+    for text in pages:
+        translations = re.findall(r"T(\d{3})k(\d{2})", text)
+        assert text.count("zì") == sum(int(units) for _, units in translations)
+        assert len(re.findall(r"N\d{3}", text)) == sum(
+            1 for index, _ in translations if int(index) % 3 == 0
+        )
 
 
 @pytest.mark.integration
@@ -1100,12 +1150,12 @@ def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():
 
     gap, entry_gap = compile_module.GRAMMAR_PINYIN_GAP, compile_module.GRAMMAR_ENTRY_GAP
     assert (
-        "\\noindent%\n"
-        f"\\GrammarWord{{weil}} \\\\[{gap}]\n"
-        "because \\\\\n"
-        f"\\textit{{(verb last)}} \\\\[{entry_gap}]\n"
-        f"\\GrammarWord{{obwohl}} \\\\[{gap}]\n"
-        f"although\\par\\vspace{{{entry_gap}}}\n"
+        "\\noindent\\interlinepenalty=10000%\n"
+        f"\\GrammarWord{{weil}} \\\\*[{gap}]\n"
+        "because \\\\*\n"
+        f"\\textit{{(verb last)}} {compile_module.ENTRY_BREAK}\\\\[{entry_gap}]\n"
+        f"\\GrammarWord{{obwohl}} \\\\*[{gap}]\n"
+        f"although\\par\\interlinepenalty=0\\vspace{{{entry_gap}}}\n"
     ) in markdown
     assert "HanziPinyin" not in markdown
 
