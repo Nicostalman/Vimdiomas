@@ -5,10 +5,9 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Vertical
 from textual.events import Blur, DescendantFocus
-from textual.message import Message
 from textual.screen import Screen
 from textual.widget import Widget
-from textual.widgets import Input, OptionList, Static
+from textual.widgets import Input, OptionList, Static, TextArea
 from textual.widgets.option_list import Option, OptionDoesNotExist
 
 from vimdiomas.tui.screens.base import MenuLegend, VimOptionList, literal
@@ -85,6 +84,42 @@ class TextField(Input):
         return sanitise_field_text(value)
 
 
+class ExplanationField(TextArea):
+    """A multi-line text box, soft-wrapped so a long paragraph stays in view
+    while it is written: Entry's explanation field on a grammar category.
+
+    `enter` inserts a line break, as in any text box. `tab` is not taken
+    (`tab_behavior="focus"`), so it reaches the screen's own field cycling,
+    and `escape` bubbles to the `Panel`, as from a `TextField`. The
+    shift-arrows do nothing, overriding `TextArea`'s selection, for the reason
+    `TextField` gives. `value` stands for the text, so a screen clears and
+    reads it like any other field.
+    """
+
+    BINDINGS = [
+        Binding("shift+left", "nothing", "Nothing", show=False),
+        Binding("shift+right", "nothing", "Nothing", show=False),
+        Binding("shift+up", "nothing", "Nothing", show=False),
+        Binding("shift+down", "nothing", "Nothing", show=False),
+    ]
+
+    def __init__(self, placeholder: str = "", **kwargs) -> None:
+        super().__init__(
+            soft_wrap=True, tab_behavior="focus", placeholder=placeholder, **kwargs
+        )
+
+    def action_nothing(self) -> None:
+        pass
+
+    @property
+    def value(self) -> str:
+        return self.text
+
+    @value.setter
+    def value(self, new_value: str) -> None:
+        self.text = new_value
+
+
 class _SelectList(VimOptionList):
     """The list a `SelectField` deploys.
 
@@ -147,21 +182,6 @@ class SelectField(Vertical):
         Binding("shift+right", "nothing", "Nothing", show=False),
     ]
 
-    class Changed(Message):
-        """Posted when the user picks an option from the deployed list —
-        not when `value` is set from code (e.g. by `set_choices`). Entry's
-        grammar subtitle field (Sprint 5 M5) uses this to show or hide the
-        new-subtitle name field as the selection changes."""
-
-        def __init__(self, select_field: "SelectField", value: str) -> None:
-            self.select_field = select_field
-            self.value = value
-            super().__init__()
-
-        @property
-        def control(self) -> "SelectField":
-            return self.select_field
-
     def __init__(
         self,
         label: str,
@@ -192,22 +212,6 @@ class SelectField(Vertical):
         if self.is_mounted:
             self._render_display()
 
-    def set_choices(self, choices: list[tuple[str, str]], value: str = "") -> None:
-        """Replace the deployed list's options and reset the field's value.
-
-        Used where a field's choices depend on what's currently selected
-        elsewhere on the screen (Entry's grammar subtitle field, Sprint 5
-        M5: the subtitle list is per-category) rather than being fixed at
-        construction the way Settings' input-method lists are.
-        """
-        self.choices = choices
-        self.value = value
-        if self.is_mounted:
-            option_list = self.query_one(_SelectList)
-            option_list.clear_options()
-            for choice_value, label in choices:
-                option_list.add_option(Option(literal(label), id=choice_value))
-
     def _label_for(self, value: str) -> str:
         if value in self.short_labels:
             return self.short_labels[value]
@@ -237,7 +241,7 @@ class SelectField(Vertical):
         self._render_display()
 
     def _render_display(self) -> None:
-        # Choices can be user text — Entry's subtitle names (Sprint 6 M2, #16).
+        # Choices can be user text (Sprint 6 M2, #16).
         self.query_one(f"#{self._display_id}", Static).update(
             literal(f"{self.label}: {self._label_for(self._value)}")
         )
@@ -293,7 +297,6 @@ class SelectField(Vertical):
         event.stop()
         if event.option.id is not None:
             self.value = event.option.id
-            self.post_message(self.Changed(self, self.value))
         self.collapse()
 
 

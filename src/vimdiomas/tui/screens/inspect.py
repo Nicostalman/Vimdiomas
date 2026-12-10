@@ -25,7 +25,6 @@ from vimdiomas.store import (
     DirNode,
     FileNode,
     SourceReadError,
-    is_grammar,
     read_source,
     validate_name,
     walk,
@@ -375,13 +374,7 @@ class InspectTreeScreen(PanelScreen):
     def _compile_and_refresh(self, source_path: Path, pdf_path: Path) -> None:
         """A worker's compile of a renamed or new file, whose PDF didn't exist
         when the preview last looked: show the page once there is one."""
-        autocompile_one(
-            self.app,
-            source_path,
-            pdf_path,
-            kind=self.kind,
-            grammar=is_grammar(source_path, self.tree_root),
-        )
+        autocompile_one(self.app, source_path, pdf_path, kind=self.kind)
         self.app.call_from_thread(self._refresh_preview_after_compile)
 
     def _refresh_preview_after_compile(self) -> None:
@@ -609,7 +602,7 @@ class InspectTreeScreen(PanelScreen):
         if data is None or data.kind != "file":
             return
         if self.mode == "pdf":
-            open_source_pdf(self.app, data.path, tree_root=self.tree_root, kind=self.kind)
+            open_source_pdf(self.app, data.path, kind=self.kind)
         else:
             self._open_md(data.path)
 
@@ -643,7 +636,6 @@ class InspectTreeScreen(PanelScreen):
                     source_path,
                     notebook_path,
                     kind=self.kind,
-                    grammar=is_grammar(source_path, self.tree_root),
                 ),
                 thread=True,
                 exclusive=False,

@@ -523,7 +523,7 @@ def test_format_row_never_exceeds_width(width):
         "nǐhǎonǐhǎonǐhǎonǐhǎonǐhǎonǐhǎo",
         "a rather long translation that keeps going and going",
     ]
-    location = "Grammar/Some long file name here › Some Category › Some Subtitle"
+    location = "Grammar/Some long file name here › Some rather long category name"
     assert cell_len(str(format_row(fields, location, width))) <= width
 
 
@@ -544,19 +544,15 @@ def test_hit_fields_alphabetical_entry_has_no_reading():
     assert hit_fields(hit, ALPHABETICAL) == ["Haus", "house"]
 
 
-def test_hit_fields_category_and_subtitle_are_bare_names():
+def test_hit_fields_category_is_its_bare_name():
     category = _hit(kind="category", name="Saludos")
-    subtitle = _hit(kind="subtitle", name="copulative conjunction")
     assert hit_fields(category, CHARACTER_PHONETIC) == ["Saludos"]
-    assert hit_fields(subtitle, CHARACTER_PHONETIC) == ["copulative conjunction"]
 
 
-def test_hit_style_is_bold_for_categories_and_subtitles_only():
+def test_hit_style_is_bold_for_categories_only():
     category = _hit(kind="category", name="Saludos")
-    subtitle = _hit(kind="subtitle", name="copulative conjunction")
     entry = _hit(kind="entry", word="你好", translation="hola")
     assert hit_style(category) == "bold"
-    assert hit_style(subtitle) == "bold"
     assert hit_style(entry) == ""
 
 
@@ -578,17 +574,6 @@ def test_hit_location_variants():
     category_row = _hit(kind="category", file_label="Vocabulary/Saludos", name="Saludos")
     assert hit_location(category_row) == "Vocabulary/Saludos"
 
-    subtitle_row = _hit(
-        kind="subtitle", file_label="Grammar/Conjunctions", category="Linking words",
-        name="copulative conjunction",
-    )
-    assert hit_location(subtitle_row) == "Grammar/Conjunctions › Linking words"
-
-    under_subtitle = _hit(
-        file_label="Grammar/Conjunctions", category="Linking words",
-        subtitle="copulative conjunction",
-    )
-    assert hit_location(under_subtitle) == "Grammar/Conjunctions › Linking words › copulative conjunction"
 
 
 # -- M3 · Search by content: content mode in Browse -------------------------
@@ -612,8 +597,8 @@ def content_tree(tmp_path):
     grammar.mkdir(parents=True)
     (grammar / "Conjunctions.md").write_text(
         "# Conjunctions\n\n"
-        "## Linking words\n\n"
-        "### copulative conjunction\n\n"
+        "## Linking words [grammar]\n\n"
+        "A copulative conjunction.\n\n"
         "和\the2\tand\n",
         encoding="utf-8",
     )
@@ -650,7 +635,7 @@ async def test_content_mode_hanzi_pinyin_and_translation_find_the_same_entry(con
             )
 
 
-async def test_content_mode_category_and_subtitle_rows(content_tree):
+async def test_content_mode_category_rows_and_grammar_entries(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
         await pilot.press("tab")
@@ -661,9 +646,13 @@ async def test_content_mode_category_and_subtitle_rows(content_tree):
         await pilot.pause()
         assert any("Saludos" in label for label in _labels(pilot.app.screen))
 
-        query.value = "copulative"
+        query.value = "linking"
         await pilot.pause()
-        assert any("copulative conjunction" in label for label in _labels(pilot.app.screen))
+        assert any("Linking words" in label for label in _labels(pilot.app.screen))
+
+        query.value = "he2"
+        await pilot.pause()
+        assert any("和" in label for label in _labels(pilot.app.screen))
 
 
 async def test_content_mode_no_matches(content_tree):
@@ -733,7 +722,7 @@ async def test_enter_on_an_uncompiled_result_compiles_then_opens(content_tree, m
             await pilot.press("tab")
             await pilot.pause()
             query = pilot.app.screen.query_one("#query", Input)
-            query.value = "copulative"
+            query.value = "linking"
             await pilot.pause()
 
             results = pilot.app.screen.query_one("#results", OptionList)
@@ -764,7 +753,7 @@ async def test_enter_on_a_result_from_a_file_that_fails_to_compile_notifies(cont
             await pilot.press("tab")
             await pilot.pause()
             query = pilot.app.screen.query_one("#query", Input)
-            query.value = "copulative"
+            query.value = "linking"
             await pilot.pause()
 
             results = pilot.app.screen.query_one("#results", OptionList)
@@ -821,7 +810,7 @@ async def test_enter_on_a_result_whose_source_went_bad_notifies(content_tree):
         async with app.run_test() as pilot:
             await pilot.press("tab")
             await pilot.pause()
-            pilot.app.screen.query_one("#query", Input).value = "copulative"
+            pilot.app.screen.query_one("#query", Input).value = "linking"
             await pilot.pause()
             (content_tree / "Grammar" / "Conjunctions.md").write_bytes(b"# Bad\n\xff\n")
 

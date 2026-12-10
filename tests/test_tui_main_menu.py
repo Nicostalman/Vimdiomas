@@ -321,21 +321,20 @@ def test_an_up_to_date_tree_still_shows_its_warnings():
     assert "Warnings:" in summary
 
 
-async def test_opening_a_notebook_menu_completes_its_tree(tmp_path):
-    """Sprint 6 M6: a tree with only `Vocabulary/` (the dev's `tree-German`,
-    from before the folders were automatic) gets `Grammar/` when opened."""
+async def test_opening_a_notebook_menu_recreates_a_missing_tree(tmp_path):
+    """A tree folder deleted by hand is recreated, empty, when its notebook
+    is opened; no folders are added inside it."""
     config = Config(
         user_name="Nico", root=tmp_path, languages=[LanguageConfig(name="German")]
     )
-    (config.tree_root("German") / "Vocabulary").mkdir(parents=True)
 
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_notebook_menu(pilot)
         assert isinstance(pilot.app.screen, MainMenuScreen)
 
-    assert (config.tree_root("German") / "Grammar").is_dir()
-    assert (config.tree_root("German") / "Vocabulary").is_dir()
+    assert config.tree_root("German").is_dir()
+    assert list(config.tree_root("German").iterdir()) == []
 
 
 async def test_compile_in_one_notebook_touches_only_that_notebooks_tree(tmp_path, monkeypatch):

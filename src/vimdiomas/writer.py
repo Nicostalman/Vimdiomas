@@ -4,7 +4,15 @@ import tempfile
 from pathlib import Path
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Deck, Entry
+from vimdiomas.models import (
+    Category,
+    Deck,
+    Entry,
+    Explanation,
+    category_heading,
+    explanation_problem,
+    ordered_categories,
+)
 
 # A tab shifts the columns of a triad row and a newline splits it in two, so
 # neither can appear in a field (Sprint 6 M1, #15). Fields reaching the writer
@@ -49,6 +57,35 @@ def _render_entries(lines: list[str], entries: list[Entry], kind: LanguageKind) 
             lines.append(f"    *{entry.note}*")
 
 
+def _vocabulary_entries(category: Category) -> list[Entry]:
+    """`category`'s entries, refusing an explanation: under a vocabulary
+    heading its line would read back as an unrecognized line."""
+    for item in category.entries:
+        if isinstance(item, Explanation):
+            raise ValueError(f"{category.name!r}: a vocabulary category has no explanations")
+    return category.entries  # type: ignore[return-value]
+
+
+def _render_grammar_items(lines: list[str], category: Category, kind: LanguageKind) -> None:
+    """A grammar category's entries and explanations, in order. A run of
+    entries is written together, one row after another, as in a vocabulary
+    category; an explanation is one line of its own with a blank line either
+    side, so the file reads as paragraphs."""
+    for item in category.entries:
+        if isinstance(item, Explanation):
+            problem = explanation_problem(item.text)
+            if problem is not None:
+                raise ValueError(f"{category.name!r}: {problem}")
+            if lines[-1] != "":
+                lines.append("")
+            lines.append(item.text.strip())
+            lines.append("")
+        else:
+            _render_entries(lines, [item], kind)
+    if lines[-1] == "":
+        lines.pop()
+
+
 def _render_tag(tag: str) -> str:
     """`tag` in the narrowest form `parser._split_tags_line` reads back.
 
@@ -73,16 +110,14 @@ def write(deck: Deck, *, kind: LanguageKind) -> str:
         _render_entries(lines, deck.uncategorized, kind)
         lines.append("")
 
-    for category in deck.categories:
-        lines.append(f"## {category.name}")
+    for category in ordered_categories(deck.categories):
+        lines.append(f"## {category_heading(category)}")
         lines.append("")
-        _render_entries(lines, category.entries, kind)
+        if category.grammar:
+            _render_grammar_items(lines, category, kind)
+        else:
+            _render_entries(lines, _vocabulary_entries(category), kind)
         lines.append("")
-        for subtitle in category.subtitles:
-            lines.append(f"### {subtitle.name}")
-            lines.append("")
-            _render_entries(lines, subtitle.entries, kind)
-            lines.append("")
 
     if deck.tags:
         lines.append("## Tags")

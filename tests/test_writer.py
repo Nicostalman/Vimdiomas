@@ -3,7 +3,7 @@ from pathlib import Path
 import pytest
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
-from vimdiomas.models import Deck, Entry
+from vimdiomas.models import Category, Deck, Entry, Explanation
 from vimdiomas.parser import _split_tags_line, parse
 from vimdiomas.writer import _render_tag, save, write
 
@@ -50,39 +50,82 @@ def test_category_with_no_entries_round_trips_unchanged():
     assert deck_again.categories[0].entries == []
 
 
-# -- grammar mode (Sprint 5 M5) ------------------------------------------
+# -- grammar categories ------------------------------------------
 
 
 def test_grammar_round_trip_property():
     text = _load("Grammar.md")
-    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
     rewritten = write(deck, kind=CHARACTER_PHONETIC)
-    deck_again, _ = parse(rewritten, "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck_again, _ = parse(rewritten, "Grammar", kind=CHARACTER_PHONETIC)
     assert deck_again == deck
 
 
 def test_grammar_noop_rewrite_is_byte_identical():
     text = _load("Grammar.md")
-    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, _ = parse(text, "Grammar", kind=CHARACTER_PHONETIC)
     assert write(deck, kind=CHARACTER_PHONETIC) == text
 
 
-def test_grammar_deck_with_no_subtitles_round_trips():
-    text = _load("Clasificadores.md")
-    deck, _ = parse(text, "Clasificadores", kind=CHARACTER_PHONETIC, grammar=True)
-    rewritten = write(deck, kind=CHARACTER_PHONETIC)
-    deck_again, _ = parse(rewritten, "Clasificadores", kind=CHARACTER_PHONETIC, grammar=True)
-    assert deck_again == deck
-    assert all(category.subtitles == [] for category in deck.categories)
+def test_a_mixed_document_round_trips_with_each_category_keeping_its_type():
+    text = (
+        "# U6\n\n苹果\tping2guo3\tapple\n\n## Food\n\n牛肉\tniu2rou4\tbeef\n\n"
+        "## Distance [grammar]\n\nHow far.\n\n远\tyuan3\tfar\n远不远\tyuan3bu4yuan3\tfar?\n"
+    )
+    deck, warnings = parse(text, "U6", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    assert [c.grammar for c in deck.categories] == [False, True]
+    assert write(deck, kind=CHARACTER_PHONETIC) == text
 
 
-def test_subtitle_with_no_entries_round_trips():
-    text = "# G\n\n## Cat\n\n你好\tni3hao3\thello\n\n### Empty Sub\n\n"
-    deck, _ = parse(text, "G", kind=CHARACTER_PHONETIC, grammar=True)
-    assert deck.categories[0].subtitles[0].entries == []
-    rewritten = write(deck, kind=CHARACTER_PHONETIC)
-    deck_again, _ = parse(rewritten, "G", kind=CHARACTER_PHONETIC, grammar=True)
-    assert deck_again == deck
+def test_grammar_categories_are_written_after_vocabulary_ones():
+    deck = Deck(
+        title="G",
+        categories=[
+            Category(name="Use", grammar=True, entries=[Explanation("Say it.")]),
+            Category(name="Food", entries=[Entry("肉", "rou4", "meat")]),
+        ],
+    )
+    assert write(deck, kind=CHARACTER_PHONETIC) == (
+        "# G\n\n## Food\n\n肉\trou4\tmeat\n\n## Use [grammar]\n\nSay it.\n"
+    )
+
+
+def test_explanations_get_a_blank_line_either_side_and_rows_stay_together():
+    deck = Deck(
+        title="G",
+        categories=[
+            Category(
+                name="Use",
+                grammar=True,
+                entries=[
+                    Entry("你", "ni3", "you"),
+                    Entry("好", "hao3", "good", note="a note"),
+                    Explanation("First."),
+                    Explanation("Second."),
+                    Entry("他", "ta1", "he"),
+                ],
+            ),
+            Category(name="Empty", grammar=True),
+        ],
+    )
+    assert write(deck, kind=CHARACTER_PHONETIC) == (
+        "# G\n\n## Use [grammar]\n\n你\tni3\tyou\n好\thao3\tgood\n    *a note*\n\n"
+        "First.\n\nSecond.\n\n他\tta1\the\n\n## Empty [grammar]\n"
+    )
+
+
+def test_an_explanation_in_a_vocabulary_category_is_refused():
+    deck = Deck(title="G", categories=[Category(name="Food", entries=[Explanation("Meat.")])])
+    with pytest.raises(ValueError):
+        write(deck, kind=CHARACTER_PHONETIC)
+
+
+@pytest.mark.parametrize("text", ["", "  ", "a\tb", "a\nb", "# heading", "### old subtitle"])
+def test_an_explanation_that_would_not_read_back_is_refused(text):
+    deck = Deck(title="G", categories=[Category(name="Use", grammar=True, entries=[Explanation(text)])])
+    with pytest.raises(ValueError):
+        write(deck, kind=CHARACTER_PHONETIC)
 
 
 def test_save_is_atomic_and_leaves_no_temp_file(tmp_path):
@@ -209,21 +252,21 @@ def test_entry_with_an_empty_field_round_trips(fields, expected_warnings):
 
 # -- Sprint 6 M6: an alphabetical row is `word<TAB>translation` -------------
 
-GERMAN_FIXTURES = [("german/Essen.md", "Essen", False), ("german/Grammar/Konjunktionen.md", "Konjunktionen", True)]
+GERMAN_FIXTURES = [("german/Essen.md", "Essen"), ("german/Grammar/Konjunktionen.md", "Konjunktionen")]
 
 
-@pytest.mark.parametrize("filename,stem,grammar", GERMAN_FIXTURES)
-def test_german_fixtures_rewrite_byte_identically(filename, stem, grammar):
+@pytest.mark.parametrize("filename,stem", GERMAN_FIXTURES)
+def test_german_fixtures_rewrite_byte_identically(filename, stem):
     text = _load(filename)
-    deck, warnings = parse(text, stem, kind=ALPHABETICAL, grammar=grammar)
+    deck, warnings = parse(text, stem, kind=ALPHABETICAL)
     assert warnings == []
     assert write(deck, kind=ALPHABETICAL) == text
 
 
-@pytest.mark.parametrize("filename,stem,grammar", GERMAN_FIXTURES)
-def test_german_round_trip_property(filename, stem, grammar):
-    deck, _ = parse(_load(filename), stem, kind=ALPHABETICAL, grammar=grammar)
-    again, _ = parse(write(deck, kind=ALPHABETICAL), stem, kind=ALPHABETICAL, grammar=grammar)
+@pytest.mark.parametrize("filename,stem", GERMAN_FIXTURES)
+def test_german_round_trip_property(filename, stem):
+    deck, _ = parse(_load(filename), stem, kind=ALPHABETICAL)
+    again, _ = parse(write(deck, kind=ALPHABETICAL), stem, kind=ALPHABETICAL)
     assert again == deck
 
 

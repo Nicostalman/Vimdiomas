@@ -11,10 +11,10 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Category, Deck, Entry, Warning
+from vimdiomas.models import Deck, Entry, Explanation, Warning
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import display_reading, is_hanzi, to_tone_mark_syllables
-from vimdiomas.store import SourceReadError, is_grammar, read_source
+from vimdiomas.store import SourceReadError, read_source
 
 # Staleness cache for compile_all: maps each source .md's absolute path to a
 # stamp of what the renderer produced for it last time (see _stamp_for).
@@ -34,6 +34,14 @@ STDERR_TAIL_LINES = 10
 # last entry, which ends the paragraph and so takes a plain \vspace.
 GRAMMAR_PINYIN_GAP = "0.4em"
 GRAMMAR_ENTRY_GAP = "1.8em"
+# Where a grammar block may break the page: after an entry's last line.
+ENTRY_BREAK = r"\vadjust{\penalty0}"
+# Space below a grammar explanation, before the entry or explanation after it.
+GRAMMAR_EXPLANATION_GAP = "1em"
+
+# The rule between a file's vocabulary and its grammar, drawn like the one
+# under the title (the template's `\hrule`, then the same 1.5em below it).
+SECTION_RULE = r"\par\vspace{1.5em}\hrule\vspace{1.5em}"
 
 # A vocabulary table's last column (translation and note) wraps inside its own
 # width, whatever the other columns leave (Sprint 8 M5). A row is an
@@ -317,7 +325,12 @@ def _render_grammar_table(
     its first line, so `\\noindent` is explicit here rather than relying on
     the heading that (usually, but not always — e.g. `deck.uncategorized`)
     precedes it to suppress it."""
-    lines = ["```{=latex}", r"\noindent%"]
+    # No page break between the lines of the block (`\\interlinepenalty`),
+    # except where an entry ends: each entry's lines, a long sentence wrapped
+    # over several among them, stay on one page, and the hanzi never sit at
+    # the foot of a page with their translation on the next. The allowed break
+    # comes before the entry gap, which a page break then discards.
+    lines = ["```{=latex}", r"\noindent\interlinepenalty=10000%"]
     for entry in map(_curl_entry, entries):
         if kind.has_reading:
             pairs = _pair_hanzi_pinyin(entry.word, entry.reading, unsupported=unsupported)
@@ -330,31 +343,73 @@ def _render_grammar_table(
         entry_lines = [_escape(entry.translation)]
         if entry.note:
             entry_lines.append(f"\\textit{{({_escape(entry.note)})}}")
-        lines.append(f"{hanzi_line} \\\\[{GRAMMAR_PINYIN_GAP}]")
-        lines.extend(f"{line} \\\\" for line in entry_lines[:-1])
-        lines.append(f"{entry_lines[-1]} \\\\[{GRAMMAR_ENTRY_GAP}]")
+        # `\\*` rather than `\\`: the gap a line break adds is glue right
+        # after the line, which would be a place to break the page of its own.
+        lines.append(f"{hanzi_line} \\\\*[{GRAMMAR_PINYIN_GAP}]")
+        lines.extend(f"{line} \\\\*" for line in entry_lines[:-1])
+        lines.append(f"{entry_lines[-1]} {ENTRY_BREAK}\\\\[{GRAMMAR_ENTRY_GAP}]")
     # A line break right before the paragraph ends would add an empty line on
     # top of the gap, so the block's last entry ends the paragraph instead —
     # the gap before a following heading then matches the gap between entries.
-    lines[-1] = f"{entry_lines[-1]}\\par\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
+    lines[-1] = (
+        f"{entry_lines[-1]}\\par\\interlinepenalty=0\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
+    )
     lines.append("```")
     return lines
+
+
+def _render_grammar_items(
+    items: list[Entry | Explanation], kind: LanguageKind, unsupported: list[str] | None
+) -> list[str]:
+    """A grammar category's body, in order: each run of consecutive entries
+    as one `_render_grammar_table` block, each explanation as a paragraph of
+    body text of its own."""
+    lines: list[str] = []
+    run: list[Entry] = []
+
+    def flush() -> None:
+        if run:
+            lines.extend(_render_grammar_table(run, kind, unsupported))
+            lines.append("")
+            run.clear()
+
+    for item in items:
+        if isinstance(item, Explanation):
+            flush()
+            lines.extend(_render_explanation(item))
+            lines.append("")
+        else:
+            run.append(item)
+    flush()
+    return lines
+
+
+def _render_explanation(explanation: Explanation) -> list[str]:
+    """One explanation as a raw-LaTeX paragraph: body text, not indented, and
+    a gap below it before whatever follows (`GRAMMAR_EXPLANATION_GAP`). The
+    page never breaks right after it, so it is not left at the foot of a page
+    apart from the entry it introduces."""
+    text = _escape(_curl_quotes(explanation.text))
+    return [
+        "```{=latex}",
+        rf"\noindent {text}\par\nopagebreak\vspace{{{GRAMMAR_EXPLANATION_GAP}}}",
+        "```",
+    ]
 
 
 def render_markdown(
     deck: Deck,
     *,
     kind: LanguageKind,
-    grammar: bool = False,
     unsupported: list[str] | None = None,
 ) -> str:
-    """Render a Deck to intermediate markdown. Vocabulary decks (`grammar=
-    False`) get tone-marked pinyin in 3-column tables. Grammar decks
-    (`grammar=True`, M6) get stacked hanzi/pinyin/translation triads instead.
-    A category's subtitles (Sprint 5 M5, grammar files only — a vocabulary
-    deck never has any) each render as a `### ` heading below the category's
-    own entries, with their own table if they have entries; an empty
-    subtitle is a bare heading, same as an empty category.
+    """Render a Deck to intermediate markdown, in two sections. The
+    vocabulary comes first: the uncategorized entries, then each vocabulary
+    category, as tone-marked pinyin in 3-column tables. Then the grammar
+    categories, each a run of stacked hanzi/pinyin/translation units with its
+    explanations as paragraphs between them, in the order they were written.
+    When a file has both, a horizontal rule like the title's separates them
+    (`SECTION_RULE`); a file with only one has none.
 
     Headings and the title are markdown-escaped, entry text LaTeX-escaped
     (Sprint 6 M3): a heading stays markdown so its level remains pandoc's
@@ -364,29 +419,29 @@ def render_markdown(
     `kind` (Sprint 6 M5) is required, with no default. A kind with a reading
     gets the tables above; one without gets the same layouts minus the
     pinyin (M6)."""
-    render_group = _render_grammar_table if grammar else _render_table
-
-    def render_entries(entries: list[Entry]) -> list[str]:
-        return render_group(entries, kind, unsupported)
-
     lines = ["---", f"title: {_yaml_title(deck.title)}", "---", ""]
 
     if deck.uncategorized:
-        lines.extend(render_entries(deck.uncategorized))
+        lines.extend(_render_table(deck.uncategorized, kind, unsupported))
         lines.append("")
 
-    for category in deck.categories:
+    vocabulary = [category for category in deck.categories if not category.grammar]
+    grammar = [category for category in deck.categories if category.grammar]
+
+    for category in vocabulary:
         lines.append(f"## {_escape_markdown(category.name)}")
         lines.append("")
         if category.entries:
-            lines.extend(render_entries(category.entries))
+            lines.extend(_render_table(category.entries, kind, unsupported))
             lines.append("")
-        for subtitle in category.subtitles:
-            lines.append(f"### {_escape_markdown(subtitle.name)}")
-            lines.append("")
-            if subtitle.entries:
-                lines.extend(render_entries(subtitle.entries))
-                lines.append("")
+
+    if grammar and (vocabulary or deck.uncategorized):
+        lines.extend(["```{=latex}", SECTION_RULE, "```", ""])
+
+    for category in grammar:
+        lines.append(f"## {_escape_markdown(category.name)}")
+        lines.append("")
+        lines.extend(_render_grammar_items(category.entries, kind, unsupported))
 
     return "\n".join(lines)
 
@@ -405,15 +460,13 @@ class Render:
     warnings: list[Warning] = field(default_factory=list)
 
 
-def render_source(source_path: Path, *, kind: LanguageKind, grammar: bool = False) -> Render:
+def render_source(source_path: Path, *, kind: LanguageKind) -> Render:
     """Parse and render one source file, and stamp the result. Computed once
     per file per run: `compile_all` needs it for the skip decision and hands
     it on to `compile_file` rather than rendering twice."""
-    deck, warnings = parse(
-        read_source(source_path), source_path.stem, kind=kind, grammar=grammar
-    )
+    deck, warnings = parse(read_source(source_path), source_path.stem, kind=kind)
     unsupported: list[str] = []
-    markdown = render_markdown(deck, kind=kind, grammar=grammar, unsupported=unsupported)
+    markdown = render_markdown(deck, kind=kind, unsupported=unsupported)
     return Render(
         markdown, _stamp_for(markdown, _template_bytes(), kind), unsupported, warnings
     )
@@ -448,15 +501,11 @@ def compile_file(
     notebook_path: Path,
     *,
     kind: LanguageKind,
-    grammar: bool = False,
     cache: dict[str, str] | None = None,
     render: Render | None = None,
 ) -> None:
     """Compile a single source .md file to a PDF at notebook_path, and record
     in the staleness cache what it rendered.
-
-    `grammar=True` (Sprint 5 M5) parses `###` lines as subtitles; every
-    caller that knows the file's path decides this via `store.is_grammar`.
 
     Recording lives here, not in `compile_all` (Sprint 6 M3, #11): this is
     the one function that produces a PDF, so no path can write one without
@@ -466,7 +515,7 @@ def compile_file(
     raises before recording anything, so the next run retries it.
     """
     if render is None:
-        render = render_source(source_path, kind=kind, grammar=grammar)
+        render = render_source(source_path, kind=kind)
     _run_pandoc(render.markdown, notebook_path, kind)
     if cache is not None:
         cache[str(source_path)] = render.stamp
@@ -607,12 +656,11 @@ def compile_all(tree_root: Path, *, kind: LanguageKind, force: bool = False) -> 
     try:
         for source_path in sorted(tree_root.rglob("*.md")):
             notebook_path = notebook_path_for(source_path)
-            grammar = is_grammar(source_path, tree_root)
             # A source that can't be read is a failure of that file alone: no
             # warnings (it can't be parsed), and its cache entry is left as
             # it is, so a stamp earned before it went bad is kept.
             try:
-                render = render_source(source_path, kind=kind, grammar=grammar)
+                render = render_source(source_path, kind=kind)
             except SourceReadError as exc:
                 report.failed.append(CompileFailure(source_path, failure_message(exc)))
                 continue
@@ -636,7 +684,6 @@ def compile_all(tree_root: Path, *, kind: LanguageKind, force: bool = False) -> 
                     source_path,
                     notebook_path,
                     kind=kind,
-                    grammar=grammar,
                     cache=cache,
                     render=render,
                 )

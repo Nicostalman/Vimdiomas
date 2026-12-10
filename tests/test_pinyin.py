@@ -3,6 +3,7 @@ from pathlib import Path
 import pytest
 
 from vimdiomas.languages import CHARACTER_PHONETIC
+from vimdiomas.models import Entry
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
     _SYLLABLE_RE,
@@ -340,13 +341,10 @@ def _fixture_readings():
             path.read_text(encoding="utf-8"),
             path.stem,
             kind=CHARACTER_PHONETIC,
-            grammar=path.stem == "Grammar",
         )
         entries = list(deck.uncategorized)
         for category in deck.categories:
-            entries += category.entries
-            for subtitle in category.subtitles:
-                entries += subtitle.entries
+            entries += [item for item in category.entries if isinstance(item, Entry)]
         readings |= {entry.reading for entry in entries if entry.reading}
     return sorted(readings)
 

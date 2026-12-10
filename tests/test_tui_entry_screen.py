@@ -5,8 +5,9 @@ import pytest
 from vimdiomas.config import NotebookConfig
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC, LanguageKind
 from vimdiomas.parser import parse
-from vimdiomas.tui.screens.entry import NEW_SUBTITLE, EntryScreen, EntryTree
-from vimdiomas.tui.screens.panels import Backpanel, Panel, SelectField
+from vimdiomas.models import Entry, Explanation
+from vimdiomas.tui.screens.entry import EntryScreen, EntryTree, explanation_paragraphs
+from vimdiomas.tui.screens.panels import Backpanel, ExplanationField, Panel, SelectField
 from textual import events
 from textual.app import App
 from textual.widgets import Button, Input
@@ -109,10 +110,9 @@ def source_tree(tmp_path):
 
 @pytest.fixture
 def grammar_tree(tmp_path):
-    """A tree with both a `Vocabulary/` and a `Grammar/` file, for M5's
-    subtitle-field tests. `Conjunctions` mixes a loose entry with one
-    existing subtitle, matching requirements.md's "category mixing loose
-    entries with subtitled ones"."""
+    """A tree with a vocabulary file and a file of grammar categories, for
+    the explanation-field tests. `Conjunctions` mixes entries with an
+    explanation between them."""
     vocab = tmp_path / "Vocabulary"
     vocab.mkdir()
     (vocab / "V.md").write_text(
@@ -124,11 +124,11 @@ def grammar_tree(tmp_path):
     grammar.mkdir()
     (grammar / "G.md").write_text(
         "# G\n\n"
-        "## Conjunctions\n\n"
+        "## Conjunctions [grammar]\n\n"
         "...\t\tellipsis\n\n"
-        "### existing subtitle\n\n"
+        "A copulative conjunction joins.\n\n"
         "和\the2\tand\n\n"
-        "## Empty Category\n",
+        "## Empty Category [grammar]\n",
         encoding="utf-8",
     )
     return tmp_path
@@ -647,7 +647,7 @@ async def test_new_category_hides_word_fields(source_tree):
             assert screen.query_one(f"#{field_id}", Input).display is False
 
 
-async def test_tab_cycles_with_only_category_field(source_tree):
+async def test_tab_cycles_through_the_new_category_fields(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -657,7 +657,7 @@ async def test_tab_cycles_with_only_category_field(source_tree):
         await pilot.press("enter")
         await pilot.pause()
 
-        expected = ["category-name", "create-button", "category-name"]
+        expected = ["category-name", "category-type", "create-button", "category-name"]
         for expected_id in expected:
             assert pilot.app.focused.id == expected_id
             await pilot.press("tab")
@@ -1066,34 +1066,48 @@ async def test_unconfigured_language_switches_nothing(source_tree, monkeypatch):
         assert switched == []
 
 
-# -- grammar subtitle field (Sprint 5 M5) ---------------------------------
+# -- grammar categories: the explanation and the block of 3 ----------------
 
 
-async def test_vocabulary_category_has_no_subtitle_field(grammar_tree):
+def _g_items(grammar_tree):
+    """`Conjunctions`' entries and explanations, freshly read."""
+    path = grammar_tree / "Grammar" / "G.md"
+    deck, warnings = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    return deck.categories[0].entries
+
+
+async def _select_conjunctions(pilot):
+    tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+    _select(tree, _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions"))
+    await pilot.pause()
+
+
+async def test_vocabulary_category_has_no_explanation_field(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
         greetings = _find_one(tree.root, "category", file_name="V.md", category_name="Greetings")
         _select(tree, greetings)
         await pilot.pause()
-        assert pilot.app.screen.query_one("#subtitle", SelectField).display is False
+        assert pilot.app.screen.query_one("#explanation", ExplanationField).display is False
 
 
-async def test_grammar_category_shows_subtitle_field_with_choices(grammar_tree):
+async def test_grammar_category_shows_the_explanation_field_above_the_block_of_3(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
+        await _select_conjunctions(pilot)
+        screen = pilot.app.screen
+        field = screen.query_one("#explanation", ExplanationField)
         assert field.display is True
+        assert field.disabled is False
         assert field.value == ""
-        assert field.choices == [("", "(none)"), ("existing subtitle", "existing subtitle"), (NEW_SUBTITLE, NEW_SUBTITLE)]
+        for field_id in ("word", "reading", "translation", "note"):
+            assert screen.query_one(f"#{field_id}").display is True
+        assert field.region.y < screen.query_one("#word").region.y
 
 
-async def test_grammar_uncategorized_and_new_category_have_no_subtitle_field(grammar_tree):
+async def test_grammar_uncategorized_and_new_category_have_no_explanation_field(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -1101,198 +1115,181 @@ async def test_grammar_uncategorized_and_new_category_have_no_subtitle_field(gra
         uncat = _find_one(tree.root, "uncategorized", file_name="G.md")
         _select(tree, uncat)
         await pilot.pause()
-        assert pilot.app.screen.query_one("#subtitle", SelectField).display is False
+        assert pilot.app.screen.query_one("#explanation", ExplanationField).display is False
 
         new_category = _find_one(tree.root, "new_category", file_name="G.md")
         _select(tree, new_category)
         await pilot.pause()
-        assert pilot.app.screen.query_one("#subtitle", SelectField).display is False
+        assert pilot.app.screen.query_one("#explanation", ExplanationField).display is False
 
 
-async def test_adding_with_none_puts_entry_in_category_entries(grammar_tree):
+async def test_a_block_of_3_alone_is_appended_to_the_end_of_the_category(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
+        await _select_conjunctions(pilot)
         pilot.app.screen.query_one("#word").value = "也"
         pilot.app.screen.query_one("#reading").value = "ye3"
         pilot.app.screen.query_one("#translation").value = "also"
         pilot.app.screen._create_entry()
         await pilot.pause()
 
-        path = grammar_tree / "Grammar" / "G.md"
-        deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC, grammar=True)
-        category = deck.categories[0]
-        assert [e.word for e in category.entries] == ["...", "也"]
-        assert len(category.subtitles) == 1
+        items = _g_items(grammar_tree)
+        assert [getattr(item, "word", None) for item in items] == ["...", None, "和", "也"]
+        assert "也 added successfully!" in [n.message for n in pilot.app._notifications]
 
 
-async def test_adding_under_existing_subtitle(grammar_tree):
+async def test_an_explanation_alone_is_appended_to_the_end_of_the_category(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.value = "existing subtitle"
-
-        pilot.app.screen.query_one("#word").value = "也"
-        pilot.app.screen.query_one("#reading").value = "ye3"
-        pilot.app.screen.query_one("#translation").value = "also"
+        await _select_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "Used to list things."
         pilot.app.screen._create_entry()
         await pilot.pause()
 
-        path = grammar_tree / "Grammar" / "G.md"
-        deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC, grammar=True)
-        subtitle = deck.categories[0].subtitles[0]
-        assert subtitle.name == "existing subtitle"
-        assert [e.word for e in subtitle.entries] == ["和", "也"]
+        assert _g_items(grammar_tree)[-1] == Explanation("Used to list things.")
+        assert "Explanation added successfully!" in [n.message for n in pilot.app._notifications]
+        # The form is cleared for the next one.
+        assert pilot.app.screen.query_one("#explanation").value == ""
 
 
-async def test_new_subtitle_with_name_and_hanzi_creates_subtitle_with_entry(grammar_tree):
+async def test_an_explanation_and_a_block_of_3_are_appended_in_that_order(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
+        await _select_conjunctions(pilot)
+        screen = pilot.app.screen
+        screen.query_one("#explanation").value = "Contrast."
+        screen.query_one("#word").value = "但是"
+        screen.query_one("#reading").value = "dan4shi4"
+        screen.query_one("#translation").value = "but"
+        screen.query_one("#note").value = "formal"
+        screen._create_entry()
         await pilot.pause()
 
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.value = NEW_SUBTITLE
-        pilot.app.screen.query_one("#subtitle-name").value = "adversative conjunction"
-        pilot.app.screen.query_one("#word").value = "但是"
-        pilot.app.screen.query_one("#reading").value = "dan4shi4"
-        pilot.app.screen.query_one("#translation").value = "but"
-        pilot.app.screen._create_entry()
-        await pilot.pause()
+        *_, explanation, entry = _g_items(grammar_tree)
+        assert explanation == Explanation("Contrast.")
+        assert entry == Entry("但是", "dan4shi4", "but", note="formal")
+        assert "Explanation and 但是 added successfully!" in [
+            n.message for n in pilot.app._notifications
+        ]
+        for field_id in ("explanation", "word", "reading", "translation", "note"):
+            assert screen.query_one(f"#{field_id}").value == ""
 
-        path = grammar_tree / "Grammar" / "G.md"
-        deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC, grammar=True)
-        names = [s.name for s in deck.categories[0].subtitles]
-        assert "adversative conjunction" in names
-        new_subtitle = next(s for s in deck.categories[0].subtitles if s.name == "adversative conjunction")
-        assert [e.word for e in new_subtitle.entries] == ["但是"]
-
-        # The field now shows the new subtitle, ready for a second entry.
-        assert field.value == "adversative conjunction"
-        assert pilot.app.screen.query_one("#subtitle-name").display is False
-
-        # A second add goes to the same subtitle without re-selecting it.
-        pilot.app.screen.query_one("#word").value = "而"
-        pilot.app.screen.query_one("#reading").value = "er2"
-        pilot.app.screen.query_one("#translation").value = "yet"
-        pilot.app.screen._create_entry()
-        await pilot.pause()
-
-        deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC, grammar=True)
-        new_subtitle = next(s for s in deck.categories[0].subtitles if s.name == "adversative conjunction")
-        assert [e.word for e in new_subtitle.entries] == ["但是", "而"]
+    text = (grammar_tree / "Grammar" / "G.md").read_text(encoding="utf-8")
+    assert "和\the2\tand\n\nContrast.\n\n但是\tdan4shi4\tbut\n    *formal*\n" in text
 
 
-async def test_new_subtitle_with_name_no_hanzi_creates_empty_subtitle(grammar_tree):
+async def test_neither_an_explanation_nor_a_word_writes_nothing(grammar_tree):
     app = _HostApp(grammar_tree)
+    path = grammar_tree / "Grammar" / "G.md"
+    before = path.read_bytes()
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.value = NEW_SUBTITLE
-        pilot.app.screen.query_one("#subtitle-name").value = "disjunctive conjunction"
+        await _select_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "  \n\n "
+        pilot.app.screen.query_one("#translation").value = "orphan"
         pilot.app.screen._create_entry()
         await pilot.pause()
 
-        path = grammar_tree / "Grammar" / "G.md"
-        deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC, grammar=True)
-        new_subtitle = next(s for s in deck.categories[0].subtitles if s.name == "disjunctive conjunction")
-        assert new_subtitle.entries == []
-
-
-async def test_new_subtitle_with_no_name_is_noop(grammar_tree):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        path = grammar_tree / "Grammar" / "G.md"
-        before = path.read_text(encoding="utf-8")
-
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.value = NEW_SUBTITLE
-        pilot.app.screen.query_one("#word").value = "也"
-        pilot.app.screen._create_entry()
-        await pilot.pause()
-
-        assert path.read_text(encoding="utf-8") == before
+        assert path.read_bytes() == before
         assert pilot.app.screen._dirty_files == set()
 
 
-async def test_tab_cycles_through_subtitle_field(grammar_tree):
+async def test_a_blank_line_in_the_explanation_starts_a_second_one(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
+        await _select_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "One line\nwrapped.\n\nAnother."
+        pilot.app.screen._create_entry()
         await pilot.pause()
+
+        assert _g_items(grammar_tree)[-2:] == [
+            Explanation("One line wrapped."),
+            Explanation("Another."),
+        ]
+
+
+async def test_an_explanation_starting_with_a_hash_is_refused(grammar_tree):
+    app = _HostApp(grammar_tree)
+    path = grammar_tree / "Grammar" / "G.md"
+    before = path.read_bytes()
+    async with app.run_test() as pilot:
+        await _select_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "Fine.\n\n# Not a heading"
+        pilot.app.screen.query_one("#word").value = "也"
+        pilot.app.screen._create_entry()
+        await pilot.pause()
+
+        assert path.read_bytes() == before
+        assert _errors(pilot) == ["An explanation can't start with #."]
+        assert pilot.app.focused.id == "explanation"
+        assert pilot.app.screen.query_one("#word").value == "也"
+
+
+async def test_a_pasted_tab_in_the_explanation_is_saved_as_a_space(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test() as pilot:
+        await _select_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "A\tB"
+        pilot.app.screen._create_entry()
+        await pilot.pause()
+
+        assert _g_items(grammar_tree)[-1] == Explanation("A B")
+
+
+async def test_enter_on_a_grammar_category_lands_on_the_explanation_and_tab_moves_on(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test() as pilot:
+        await _select_conjunctions(pilot)
         await pilot.press("enter")
         await pilot.pause()
 
-        assert pilot.app.focused.id == "subtitle"
+        assert pilot.app.focused.id == "explanation"
         await pilot.press("tab")
         await pilot.pause()
         assert pilot.app.focused.id == "word"
 
 
-async def test_selecting_none_or_existing_subtitle_focuses_hanzi(grammar_tree):
+async def test_enter_in_the_explanation_types_a_line_break_and_saves_nothing(grammar_tree):
+    app = _HostApp(grammar_tree)
+    path = grammar_tree / "Grammar" / "G.md"
+    before = path.read_bytes()
+    async with app.run_test() as pilot:
+        await _select_conjunctions(pilot)
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.press("a", "enter", "b")
+        await pilot.pause()
+
+        assert pilot.app.screen.query_one("#explanation").value == "a\nb"
+        assert path.read_bytes() == before
+
+
+async def test_escape_in_the_explanation_goes_out_to_the_panel(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.focus()
-        await pilot.pause()
+        await _select_conjunctions(pilot)
         await pilot.press("enter")
         await pilot.pause()
-        await pilot.press("j")  # (none) — the first option
-        await pilot.pause()
-        await pilot.press("enter")
+        await pilot.press("escape")
         await pilot.pause()
 
-        assert field.value == ""
-        assert pilot.app.focused.id == "word"
+        assert pilot.app.focused.id == "entry-form"
 
 
-async def test_selecting_new_subtitle_focuses_subtitle_name_field(grammar_tree):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.focus()
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.press("j", "j", "j")  # (new subtitle) — the third option
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-
-        assert field.value == NEW_SUBTITLE
-        assert pilot.app.focused.id == "subtitle-name"
+@pytest.mark.parametrize(
+    "text, paragraphs",
+    [
+        ("", []),
+        ("   \n\n", []),
+        ("one", ["one"]),
+        ("  one  ", ["one"]),
+        ("one\ntwo", ["one two"]),
+        ("one\n\ntwo", ["one", "two"]),
+        ("one\n  \n\n\ntwo\nthree\n", ["one", "two three"]),
+        ("a\tb", ["a b"]),
+    ],
+)
+def test_explanation_paragraphs(text, paragraphs):
+    assert explanation_paragraphs(text) == paragraphs
 
 
 # -- Sprint 6 M1 · #2: an entry with an empty translation round-trips -------
@@ -1338,10 +1335,11 @@ async def test_grammar_entry_with_an_empty_translation_saves_and_reloads(grammar
         await pilot.pause()
 
         path = grammar_tree / "Grammar" / "G.md"
-        deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC, grammar=True)
+        deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC)
         assert warnings == []
         category = next(c for c in deck.categories if c.name == "Conjunctions")
-        added = next(e for e in category.entries if e.word == "但是")
+        added = category.entries[-1]
+        assert added.word == "但是"
         assert added.translation == ""
 
 
@@ -1421,31 +1419,6 @@ async def test_pasted_tab_in_category_name_becomes_a_space(source_tree):
         deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC)
         assert warnings == []
         assert "Dairy stuff" in [c.name for c in deck.categories]
-
-
-async def test_pasted_tab_in_subtitle_name_becomes_a_space(grammar_tree):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(
-            tree.root, "category", file_name="G.md", category_name="Conjunctions"
-        )
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        pilot.app.screen.query_one("#subtitle", SelectField).value = NEW_SUBTITLE
-        pilot.app.screen.query_one("#subtitle-name").value = "new\tsubtitle"
-        await pilot.pause()
-        assert pilot.app.screen.query_one("#subtitle-name").value == "new subtitle"
-
-        pilot.app.screen._create_entry()
-        await pilot.pause()
-
-        path = grammar_tree / "Grammar" / "G.md"
-        deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC, grammar=True)
-        assert warnings == []
-        category = next(c for c in deck.categories if c.name == "Conjunctions")
-        assert "new subtitle" in [s.name for s in category.subtitles]
 
 
 # -- Sprint 6 M1 · #8: `Tags` is refused as a category name ----------------
@@ -1551,8 +1524,8 @@ async def test_lowercase_tags_is_an_ordinary_category_name(source_tree):
 async def test_duplicate_category_name_selects_the_existing_category(
     source_tree, monkeypatch
 ):
-    """A second `## Meat` would be a heading nothing can ever reach. Selecting
-    the one already there is what subtitle creation already does."""
+    """A second `## Meat` would be a heading nothing can ever reach, so the
+    one already there is selected instead."""
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -1620,8 +1593,8 @@ async def test_duplicate_category_name_selects_existing_in_a_grammar_file(gramma
         assert path.read_text(encoding="utf-8") == before
         assert pilot.app.screen._active_target.category_name == "Conjunctions"
         assert pilot.app.screen._active_target.grammar is True
-        # the grammar form's subtitle field came with it
-        assert pilot.app.screen.query_one("#subtitle", SelectField).display is True
+        # the grammar form's explanation field came with it
+        assert pilot.app.screen.query_one("#explanation", ExplanationField).display is True
 
 
 async def test_category_names_differing_only_in_case_are_both_created(source_tree):
@@ -1658,7 +1631,7 @@ def bracket_tree(tmp_path):
     grammar = tmp_path / "Grammar"
     grammar.mkdir()
     (grammar / "G.md").write_text(
-        "# G\n\n## Cat\n\n### [b]s[/b]\n\n和\the2\tand\n", encoding="utf-8"
+        "# G\n\n## Cat [grammar]\n\n和\the2\tand\n", encoding="utf-8"
     )
     return tmp_path
 
@@ -1710,7 +1683,7 @@ async def test_creating_a_bracket_category_shows_it_literally(bracket_tree):
         assert "[i]New[/i]" in categories
 
 
-async def test_bracket_subtitle_is_listed_literally(bracket_tree):
+async def test_a_bracket_explanation_is_saved_literally(bracket_tree):
     app = _HostApp(bracket_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -1718,13 +1691,14 @@ async def test_bracket_subtitle_is_listed_literally(bracket_tree):
         _select(tree, cat)
         await pilot.pause()
 
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        field.value = "[b]s[/b]"
+        pilot.app.screen.query_one("#explanation").value = "[b]bold[/b] [/]"
+        pilot.app.screen._create_entry()
         await pilot.pause()
-        options = pilot.app.screen.query_one("#subtitle-list")
-        drawn = [str(options._get_visual(option)) for option in options._options]
-        assert "[b]s[/b]" in drawn
-        assert "[b]s[/b]" in str(pilot.app.screen.query_one("#subtitle-display").render())
+
+        assert pilot.app.is_running
+        path = bracket_tree / "Grammar" / "G.md"
+        deck, _ = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC)
+        assert deck.categories[0].entries[-1] == Explanation("[b]bold[/b] [/]")
 
 
 async def test_autocompiling_a_syllabic_consonant_raises_nothing_and_records(
@@ -1908,7 +1882,7 @@ async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change
 @pytest.fixture
 def german_tree(tmp_path):
     """A German tree: a vocabulary file with an uncategorized row and a
-    category, and a grammar file with one subtitle. Rows are two-column."""
+    category, and a grammar file with one explanation. Rows are two-column."""
     vocab = tmp_path / "Vocabulary"
     vocab.mkdir()
     (vocab / "Essen.md").write_text(
@@ -1917,7 +1891,7 @@ def german_tree(tmp_path):
     grammar = tmp_path / "Grammar"
     grammar.mkdir()
     (grammar / "Konjunktionen.md").write_text(
-        "# Konjunktionen\n\n## Nebensätze\n\n### Kausal\n\nweil\tbecause\n", encoding="utf-8"
+        "# Konjunktionen\n\n## Nebensätze [grammar]\n\nKausal.\n\nweil\tbecause\n", encoding="utf-8"
     )
     return tmp_path
 
@@ -1996,7 +1970,7 @@ async def test_german_tab_order_is_word_translation_note(german_tree):
         assert order == ["word", "translation", "note"]
 
 
-async def test_german_grammar_category_has_the_subtitle_field_and_new_subtitle_works(german_tree):
+async def test_german_grammar_category_takes_an_explanation_and_a_two_column_row(german_tree):
     app = _german_app(german_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -2006,23 +1980,18 @@ async def test_german_grammar_category_has_the_subtitle_field_and_new_subtitle_w
         _select(tree, category)
         await pilot.pause()
 
-        field = pilot.app.screen.query_one("#subtitle", SelectField)
-        assert field.choices == [("", "(none)"), ("Kausal", "Kausal"), (NEW_SUBTITLE, NEW_SUBTITLE)]
-
-        field.value = NEW_SUBTITLE
-        pilot.app.screen.query_one("#subtitle-name").value = "Konzessiv"
+        assert pilot.app.screen.query_one("#explanation", ExplanationField).display is True
+        pilot.app.screen.query_one("#explanation").value = "Konzessiv."
         pilot.app.screen.query_one("#word").value = "obwohl"
         pilot.app.screen.query_one("#translation").value = "although"
         pilot.app.screen._create_entry()
         await pilot.pause()
 
         path = german_tree / "Grammar" / "Konjunktionen.md"
-        deck, warnings = parse(
-            path.read_text(encoding="utf-8"), path.stem, kind=ALPHABETICAL, grammar=True
+        assert path.read_text(encoding="utf-8") == (
+            "# Konjunktionen\n\n## Nebensätze [grammar]\n\nKausal.\n\nweil\tbecause\n\n"
+            "Konzessiv.\n\nobwohl\talthough\n"
         )
-        assert warnings == []
-        subtitle = next(s for s in deck.categories[0].subtitles if s.name == "Konzessiv")
-        assert [(e.word, e.translation) for e in subtitle.entries] == [("obwohl", "although")]
 
 
 async def test_german_word_field_switches_input_source_from_the_config(german_tree, monkeypatch):
@@ -2080,7 +2049,7 @@ async def test_leaving_a_german_notebook_autocompiles_with_the_alphabetical_kind
         await pilot.app.workers.wait_for_complete()
 
     assert calls == [
-        (german_tree / "Vocabulary" / "Essen.md", {"kind": ALPHABETICAL, "grammar": False})
+        (german_tree / "Vocabulary" / "Essen.md", {"kind": ALPHABETICAL})
     ]
 
 
@@ -2231,7 +2200,7 @@ async def test_creating_a_category_in_a_file_that_went_bad_notifies_and_writes_n
         assert pilot.app.screen._active_target.kind == "new_category"
 
 
-async def test_creating_a_subtitle_in_a_file_that_went_bad_notifies_and_writes_nothing(grammar_tree):
+async def test_an_explanation_in_a_file_that_went_bad_notifies_and_writes_nothing(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -2241,8 +2210,7 @@ async def test_creating_a_subtitle_in_a_file_that_went_bad_notifies_and_writes_n
         path = grammar_tree / "Grammar" / "G.md"
         path.write_bytes(BAD_BYTES)
 
-        pilot.app.screen.query_one("#subtitle", SelectField).value = NEW_SUBTITLE
-        pilot.app.screen.query_one("#subtitle-name").value = "adversative conjunction"
+        pilot.app.screen.query_one("#explanation").value = "Contrast."
         pilot.app.screen.query_one("#word").value = "但是"
         pilot.app.screen._create_entry()
         await pilot.pause()
@@ -2251,26 +2219,8 @@ async def test_creating_a_subtitle_in_a_file_that_went_bad_notifies_and_writes_n
         assert path.read_bytes() == BAD_BYTES
         [message] = _errors(pilot)
         assert message.startswith("G.md could not be read: ")
-        assert pilot.app.screen.query_one("#subtitle-name").value == "adversative conjunction"
+        assert pilot.app.screen.query_one("#explanation").value == "Contrast."
         assert pilot.app.screen.query_one("#word").value == "但是"
-
-
-async def test_selecting_a_grammar_category_in_a_file_that_went_bad_leaves_no_subtitle_choices(
-    grammar_tree,
-):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        conjunctions = _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions")
-        (grammar_tree / "Grammar" / "G.md").write_bytes(BAD_BYTES)
-
-        _select(tree, conjunctions)
-        await pilot.pause()
-
-        assert pilot.app.is_running
-        assert pilot.app.screen._read_category(conjunctions.data) is None
-        assert pilot.app.screen.query_one("#subtitle", SelectField).choices == []
-        assert all(m.startswith("G.md could not be read: ") for m in _errors(pilot))
 
 
 # -- Sprint 8 M6: Pinyin editable by hand --------------------------------------
@@ -2472,7 +2422,7 @@ async def test_an_untouched_guess_is_saved_without_checks(source_tree):
 
 def _grammar_category(grammar_tree):
     path = grammar_tree / "Grammar" / "G.md"
-    deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC, grammar=True)
+    deck, _ = parse(path.read_text(encoding="utf-8"), "G", kind=CHARACTER_PHONETIC)
     return deck.categories[0]
 
 
@@ -2494,14 +2444,13 @@ async def test_grammar_entry_stores_a_normalised_hand_edit(grammar_tree):
         assert _grammar_category(grammar_tree).entries[-1].reading == "ye3"
 
 
-async def test_grammar_entry_under_an_existing_subtitle_refuses_a_bad_hand_edit(grammar_tree):
+async def test_a_bad_hand_edit_saves_neither_the_explanation_nor_the_entry(grammar_tree):
     app = _HostApp(grammar_tree)
     path = grammar_tree / "Grammar" / "G.md"
     before = path.read_bytes()
     async with app.run_test() as pilot:
         await _on_conjunctions(pilot)
-        pilot.app.screen.query_one("#subtitle", SelectField).value = "existing subtitle"
-        await pilot.pause()
+        pilot.app.screen.query_one("#explanation").value = "Also."
         await _fill(pilot, word="也", reading="xyz3", translation="also")
 
         pilot.app.screen._create_entry()
@@ -2510,52 +2459,147 @@ async def test_grammar_entry_under_an_existing_subtitle_refuses_a_bad_hand_edit(
         assert _errors(pilot) == ['"xyz3" isn\'t pinyin.']
         assert path.read_bytes() == before
         assert _value(pilot, "reading") == "xyz3"
+        assert pilot.app.screen.query_one("#explanation").value == "Also."
 
 
-async def _on_new_subtitle(pilot, name):
-    await _on_conjunctions(pilot)
-    pilot.app.screen.query_one("#subtitle", SelectField).value = NEW_SUBTITLE
-    await pilot.pause()
-    await _fill(pilot, **{"subtitle-name": name})
-
-
-async def test_new_subtitle_stores_a_normalised_hand_edit(grammar_tree):
+async def test_an_explanation_with_no_word_does_not_check_the_reading(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        await _on_new_subtitle(pilot, "fresh")
-        await _fill(pilot, word="也", reading="yě", translation="also")
-
-        pilot.app.screen._create_entry()
-        await pilot.pause()
-
-        fresh = next(s for s in _grammar_category(grammar_tree).subtitles if s.name == "fresh")
-        assert [e.reading for e in fresh.entries] == ["ye3"]
-
-
-async def test_new_subtitle_refusal_creates_no_subtitle(grammar_tree):
-    app = _HostApp(grammar_tree)
-    path = grammar_tree / "Grammar" / "G.md"
-    before = path.read_bytes()
-    async with app.run_test() as pilot:
-        await _on_new_subtitle(pilot, "fresh")
-        await _fill(pilot, word="也", reading="ni3hao3", translation="also")
-
-        pilot.app.screen._create_entry()
-        await pilot.pause()
-
-        assert _errors(pilot) == ['"ni3hao3" has 2 syllables for 1 hanzi.']
-        assert path.read_bytes() == before
-        assert _value(pilot, "subtitle-name") == "fresh"
-
-
-async def test_new_subtitle_with_no_word_does_not_check_the_reading(grammar_tree):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        await _on_new_subtitle(pilot, "fresh")
+        await _on_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "Just prose."
         await _fill(pilot, reading="xyz3")
 
         pilot.app.screen._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == []
-        assert [s.name for s in _grammar_category(grammar_tree).subtitles][-1] == "fresh"
+        assert _grammar_category(grammar_tree).entries[-1] == Explanation("Just prose.")
+
+
+# -- a file mixes vocabulary and grammar categories --------------------------
+
+
+@pytest.fixture
+def mixed_tree(tmp_path):
+    (tmp_path / "U6.md").write_text(
+        "# U6\n\n"
+        "## Food\n\n牛肉\tniu2rou4\tbeef\n\n"
+        "## Distance [grammar]\n\n远\tyuan3\tfar\n\nAs a question:\n\n远不远\tyuan3bu4yuan3\tfar?\n",
+        encoding="utf-8",
+    )
+    return tmp_path
+
+
+async def test_each_category_of_a_mixed_file_gets_its_own_form(mixed_tree):
+    app = _HostApp(mixed_tree)
+    async with app.run_test() as pilot:
+        screen = pilot.app.screen
+        tree = screen.query_one("#entry-tree", EntryTree)
+
+        food = _find_one(tree.root, "category", category_name="Food")
+        distance = _find_one(tree.root, "category", category_name="Distance")
+        assert str(food.label) == "Food"
+        assert str(distance.label) == "Distance · grammar"
+
+        _select(tree, food)
+        await pilot.pause()
+        assert screen.query_one("#explanation", ExplanationField).display is False
+
+        _select(tree, distance)
+        await pilot.pause()
+        assert screen.query_one("#explanation", ExplanationField).display is True
+
+
+async def test_the_new_category_type_defaults_to_vocabulary(mixed_tree):
+    app = _HostApp(mixed_tree)
+    async with app.run_test() as pilot:
+        screen = pilot.app.screen
+        tree = screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "new_category"))
+        await pilot.pause()
+
+        assert screen.query_one("#category-type", SelectField).display is True
+        screen.query_one("#category-name").value = "Drinks"
+        screen._create_entry()
+        await pilot.pause()
+
+        assert screen._active_target.grammar is False
+        assert screen.query_one("#explanation", ExplanationField).display is False
+        # Listed with the other vocabulary categories, before the grammar ones.
+        labels = [str(n.label) for n in _find_all(tree.root, "category")]
+        assert labels == ["Food", "Drinks", "Distance · grammar"]
+
+    text = (mixed_tree / "U6.md").read_text(encoding="utf-8")
+    assert text.index("## Drinks\n") < text.index("## Distance [grammar]")
+
+
+async def test_a_grammar_category_is_created_with_the_marker(mixed_tree):
+    app = _HostApp(mixed_tree)
+    async with app.run_test() as pilot:
+        screen = pilot.app.screen
+        tree = screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "new_category"))
+        await pilot.pause()
+
+        screen.query_one("#category-name").value = "Comparisons"
+        screen.query_one("#category-type", SelectField).value = "grammar"
+        screen._create_entry()
+        await pilot.pause()
+
+        assert screen._active_target.category_name == "Comparisons"
+        assert screen._active_target.grammar is True
+        assert screen.query_one("#explanation", ExplanationField).display is True
+        leaf = _find_one(tree.root, "category", category_name="Comparisons")
+        assert str(leaf.label) == "Comparisons · grammar"
+        # The form is cleared back to the default type for the next one.
+        assert screen.query_one("#category-type", SelectField).value == "vocabulary"
+
+    path = mixed_tree / "U6.md"
+    deck, warnings = parse(path.read_text(encoding="utf-8"), "U6", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    assert [(c.name, c.grammar) for c in deck.categories] == [
+        ("Food", False),
+        ("Distance", True),
+        ("Comparisons", True),
+    ]
+
+
+async def test_a_category_name_ending_in_the_marker_is_refused(mixed_tree, monkeypatch):
+    app = _HostApp(mixed_tree)
+    async with app.run_test() as pilot:
+        screen = pilot.app.screen
+        tree = screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "new_category"))
+        await pilot.pause()
+
+        path = mixed_tree / "U6.md"
+        before = path.read_text(encoding="utf-8")
+        notifications = []
+        monkeypatch.setattr(screen, "notify", lambda *a, **k: notifications.append(a))
+
+        screen.query_one("#category-name").value = "Oops [grammar]"
+        screen._create_entry()
+        await pilot.pause()
+
+        assert path.read_text(encoding="utf-8") == before
+        assert notifications and "[grammar]" in notifications[0][0]
+
+
+async def test_a_duplicate_name_selects_the_existing_category_with_its_own_type(mixed_tree):
+    app = _HostApp(mixed_tree)
+    async with app.run_test() as pilot:
+        screen = pilot.app.screen
+        tree = screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "new_category"))
+        await pilot.pause()
+
+        path = mixed_tree / "U6.md"
+        before = path.read_text(encoding="utf-8")
+        screen.query_one("#category-name").value = "Food"
+        screen.query_one("#category-type", SelectField).value = "grammar"
+        screen._create_entry()
+        await pilot.pause()
+
+        assert path.read_text(encoding="utf-8") == before
+        assert screen._active_target.category_name == "Food"
+        assert screen._active_target.grammar is False

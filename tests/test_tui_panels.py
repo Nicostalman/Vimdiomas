@@ -620,58 +620,6 @@ async def test_focus_leaving_an_open_field_collapses_it():
         assert field.value == "b"
 
 
-# --- SelectField.set_choices / Changed (Sprint 5 M5) ----------------------
-
-
-async def test_set_choices_replaces_options_and_resets_value():
-    app = _SelectHostApp()
-    async with app.run_test() as pilot:
-        field = pilot.app.screen.query_one("#choice", SelectField)
-        field.set_choices([("x", "Xray"), ("y", "Yankee")], value="x")
-
-        assert field.value == "x"
-        assert "Choice: Xray" in str(pilot.app.screen.query_one("#choice-display").content)
-
-        field.focus()
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        option_list = pilot.app.screen.query_one("#choice-list")
-        assert [str(option_list.get_option_at_index(i).prompt) for i in range(option_list.option_count)] == [
-            "Xray",
-            "Yankee",
-        ]
-
-
-async def test_choosing_an_option_posts_changed_not_setting_value_in_code():
-    app = _SelectHostApp()
-    async with app.run_test() as pilot:
-        field = pilot.app.screen.query_one("#choice", SelectField)
-        posted = []
-        original_post_message = field.post_message
-
-        def _spy(message):
-            if isinstance(message, SelectField.Changed):
-                posted.append(message.value)
-            return original_post_message(message)
-
-        field.post_message = _spy
-
-        field.focus()
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.press("j", "enter")
-        await pilot.pause()
-
-        assert posted == ["c"]
-
-        posted.clear()
-        field.value = "a"  # setting in code posts nothing
-        await pilot.pause()
-        assert posted == []
-
-
 # --- Screen real estate: overflow scrollbars and scroll-into-view (M1) ----
 
 

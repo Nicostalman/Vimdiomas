@@ -52,23 +52,6 @@ $endif$
 % default \section style (\Large\bfseries, negative beforeskip so the
 % paragraph right after it is never indented) already gives exactly this
 % look, so it's left unredefined.
-%
-% Subtitle headings (pandoc's ###, shifted to \subsection, M6 — a grammar
-% file's own third level, one below a category): bold at body size and
-% prefixed with an en dash (\normalsize against \section's \Large; the dash
-% starts the heading's paragraph itself, hence its own \noindent), with the same
-% negative-beforeskip convention as \section's own default, so a subtitle's
-% own first triad isn't indented either. It's -1sp — effectively zero — so
-% the entries block's own GRAMMAR_ENTRY_GAP is the whole gap before a
-% subtitle, same as between two entries (a positive beforeskip here was M6's
-% first pass, and it leaked a \parindent onto exactly the first hanzi line
-% of the first entry under a subtitle — caught in the dev's manual pass).
-% Redefined directly with \@startsection (no titlesec — not in this TeX Live
-% install's basic scheme, and this is all \@startsection is doing anyway).
-\makeatletter
-\renewcommand{\subsection}{%
-  \@startsection{subsection}{2}{0pt}{-1sp}{0.6em}{\normalfont\normalsize\bfseries\noindent--\ }}
-\makeatother
 
 % Grammar triads (M6): a hanzi character stacked over its own pinyin syllable
 % (or nothing), sized to its own content so a run of these concatenates with

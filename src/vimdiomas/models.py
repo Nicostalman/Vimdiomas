@@ -11,19 +11,65 @@ class Entry:
 
 
 @dataclass
-class Subtitle:
-    """A grammar-file-only third level, below a category and above its
-    triads (Sprint 5 M5). A vocabulary `Category` never has any."""
+class Explanation:
+    """A paragraph of prose in a grammar category, written on its own line
+    between the category's entries. Only a grammar category holds any."""
 
-    name: str
-    entries: list[Entry] = field(default_factory=list)
+    text: str
+
+
+# What marks a category heading as grammar: `## Name [grammar]`. A heading
+# without it is a vocabulary category.
+GRAMMAR_MARKER = "[grammar]"
 
 
 @dataclass
 class Category:
+    """A `## ` section of a file. A vocabulary category holds entries only
+    and renders as a table. A grammar category (`grammar=True`, written
+    `## Name [grammar]`) holds entries and explanations, in the order they
+    were added, and renders each entry as a stacked word/reading/translation
+    unit with the explanations as paragraphs between them."""
+
     name: str
-    entries: list[Entry] = field(default_factory=list)
-    subtitles: list[Subtitle] = field(default_factory=list)
+    entries: list[Entry | Explanation] = field(default_factory=list)
+    grammar: bool = False
+
+
+def split_category_heading(heading: str) -> tuple[str, bool]:
+    """A `## ` heading's text as `(name, grammar)`: the marker, if it ends
+    the heading, is taken off and makes the category a grammar one."""
+    if heading.endswith(GRAMMAR_MARKER):
+        return heading[: -len(GRAMMAR_MARKER)].rstrip(), True
+    return heading, False
+
+
+def category_heading(category: Category) -> str:
+    """The text after `## ` that `split_category_heading` reads back."""
+    return f"{category.name} {GRAMMAR_MARKER}" if category.grammar else category.name
+
+
+def ordered_categories(categories: list[Category]) -> list[Category]:
+    """`categories` in the order a file lays them out: every vocabulary
+    category first, then every grammar one, each group in its own order. The
+    writer saves them this way, the PDF prints them this way (with a rule
+    between the two groups), and the trees list them this way."""
+    return [c for c in categories if not c.grammar] + [c for c in categories if c.grammar]
+
+
+def explanation_problem(text: str) -> str | None:
+    """Why `text` can't be written as one explanation line, or `None` if it
+    can. It is read back by the parser as a line of prose inside a grammar
+    category, so it can't be empty, can't hold a tab (it would read as an
+    entry row) or a line break (two lines), and can't start with `#` (a
+    heading)."""
+    if not text.strip():
+        return "An explanation can't be empty."
+    if any(ch in text for ch in "\t\n\r"):
+        return "An explanation can't contain a tab or a line break."
+    if text.strip().startswith("#"):
+        return "An explanation can't start with #."
+    return None
 
 
 @dataclass

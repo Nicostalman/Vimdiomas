@@ -13,13 +13,13 @@ from textual.widgets._tree import TreeNode
 from vimdiomas.compile import compile_file, failure_message, notebook_path_for
 from vimdiomas.languages import LanguageKind
 from vimdiomas.platform import open_file
-from vimdiomas.store import DirNode, FileNode, is_grammar
+from vimdiomas.store import DirNode, FileNode
 
 
 def literal(text: str) -> Text:
     """`text` as literal content for a widget: the single route by which
     anything derived from the user's tree — a file or directory name, a
-    category or subtitle, an entry's text, file content, an error message
+    category, an entry's text, file content, an error message
     quoting any of those — reaches a Textual widget (Sprint 6 M2, #16).
 
     A `str` handed to `Static`, `Tree` or `Option` is parsed as markup, so
@@ -95,7 +95,6 @@ def autocompile_one(
     notebook_path: Path,
     *,
     kind: LanguageKind,
-    grammar: bool = False,
 ) -> None:
     """Compile one file, reporting failure back to the UI thread.
 
@@ -103,12 +102,11 @@ def autocompile_one(
     another screen must not cancel a compile already in flight), so any
     UI-touching call must go through `app.call_from_thread`. Shared by Entry
     and Inspect Tree, whose autocompile-on-change logic was identical apart
-    from the notify message's wording. `grammar` (Sprint 5 M5) is decided by
-    the caller from its own `tree_root` via `store.is_grammar`; `kind` (Sprint 6
-    M5) is the notebook language's, which the caller already knows.
+    from the notify message's wording. `kind` (Sprint 6 M5) is the notebook
+    language's, which the caller already knows.
     """
     try:
-        compile_file(source_path, notebook_path, kind=kind, grammar=grammar)
+        compile_file(source_path, notebook_path, kind=kind)
     except (subprocess.CalledProcessError, OSError) as exc:
         app.call_from_thread(
             app.notify,
@@ -118,20 +116,18 @@ def autocompile_one(
         )
 
 
-def open_source_pdf(app: App, source_path: Path, *, tree_root: Path, kind: LanguageKind) -> None:
+def open_source_pdf(app: App, source_path: Path, *, kind: LanguageKind) -> None:
     """Open `source_path`'s compiled PDF, compiling it first if it has none
     (M3, `requirements.md` §3.6). Shared by Inspect Tree (PDF mode) and
     Browse (both modes) so the two can't drift apart — this is Inspect
-    Tree's own `_open_pdf`, generalised only by taking `tree_root`/`kind`
-    as arguments instead of reading them off `self`. A compile failure
+    Tree's own `_open_pdf`, generalised only by taking `kind` as an
+    argument instead of reading it off `self`. A compile failure
     notifies with the same message Inspect Tree always has and opens
     nothing."""
     pdf_path = notebook_path_for(source_path)
     if not pdf_path.exists():
         try:
-            compile_file(
-                source_path, pdf_path, kind=kind, grammar=is_grammar(source_path, tree_root)
-            )
+            compile_file(source_path, pdf_path, kind=kind)
         except (subprocess.CalledProcessError, OSError) as exc:
             app.notify(
                 f"Compile failed for {source_path.name}:\n{failure_message(exc)}",
