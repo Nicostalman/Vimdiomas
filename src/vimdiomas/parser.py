@@ -2,6 +2,7 @@ import shlex
 
 from vimdiomas.languages import LanguageKind
 from vimdiomas.models import Category, Deck, Entry, Explanation, Warning, split_category_heading
+from vimdiomas.pinyin import grammar_syllables, is_hanzi, is_syllable
 
 
 def _split_tags_line(line: str) -> list[str] | None:
@@ -20,6 +21,21 @@ def _split_tags_line(line: str) -> list[str] | None:
         return None
 
 
+def _is_trimmed_structure(line: str) -> bool:
+    """Whether a grammar row with two fields is a structure (no translation)
+    whose final tab is gone: many editors delete trailing whitespace on save.
+    Its second field has to be the word's reading, so that a row that is
+    missing its reading instead is still reported."""
+    if line.count("\t") != 1:
+        return False
+    word, reading = (field.strip() for field in line.split("\t"))
+    hanzi = sum(map(is_hanzi, word))
+    if not hanzi:
+        return word != "" and reading == word
+    syllables = grammar_syllables(word, reading)
+    return len(syllables) == hanzi and all(map(is_syllable, syllables))
+
+
 def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, list[Warning]]:
     """Parse `text` into a `Deck`. `kind` decides what an entry row is:
     `word<TAB>reading<TAB>translation` for a kind with a reading,
@@ -32,7 +48,8 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     entry row, a note or a heading (it doesn't start with `#`) is an
     `Explanation`: consecutive such lines are one paragraph, joined with a
     space, and a blank line or an entry row ends it. Anywhere else the same
-    line is an unrecognized line.
+    line is an unrecognized line. A grammar row with no translation is also
+    read without its final tab (`_is_trimmed_structure`).
 
     The warnings are the file's deviations from the format `writer.write`
     produces, and they are *reported* only where the deviation is lossy — the
@@ -134,15 +151,23 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
 
         # A row has one tab fewer than it has columns.
         min_tabs = 2 if kind.has_reading else 1
-        if raw_line.count("\t") >= min_tabs:
+        row = raw_line.rstrip("\n\r")
+        if (
+            kind.has_reading
+            and current_category is not None
+            and current_category.grammar
+            and _is_trimmed_structure(row)
+        ):
+            row += "\t"
+        if row.count("\t") >= min_tabs:
             # Split the line with only its terminator removed, not `stripped`:
             # `str.strip()` treats a tab as whitespace, so a row with an empty
             # first or last field (`你<TAB>ni3<TAB>`) lost that field's boundary
             # before `split` ever ran, and the guard above — which counts tabs
-            # on `raw_line` — disagreed with it. Each field
+            # on the whole row — disagreed with it. Each field
             # is then stripped of *spaces* only, which keeps a space-padded row
             # reading as it always has while leaving field boundaries alone.
-            fields = [field.strip(" ") for field in raw_line.rstrip("\n\r").split("\t")]
+            fields = [field.strip(" ") for field in row.split("\t")]
             if len(fields) < min_tabs + 1:
                 # Unreachable given the tab-count guard, and deliberately not
                 # an exception anyway: both tree screens parse every file to
