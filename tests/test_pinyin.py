@@ -10,7 +10,11 @@ from vimdiomas.pinyin import (
     display_reading,
     from_tone_marks,
     guess,
-    guess_structure,
+    guess_grammar,
+    is_syllable,
+    normalise_grammar,
+    grammar_syllables,
+    display_grammar_reading,
     is_hanzi,
     normalise,
     syllable_count,
@@ -372,14 +376,83 @@ def test_syllable_count(numbered, count):
 
 
 @pytest.mark.parametrize(
-    "structure, reading",
+    "word, reading",
     [
-        ("從 + lugar A + 到 + lugar B + ...", "cong2 dao4"),
-        ("從++到++...", "cong2 dao4"),
-        ("因為…，所以…", "yin1wei4 suo3yi3"),
-        ("A + B", ""),
+        ("從 + A + 到 + B + ……", "cong2 + A + dao4 + B + ……"),
+        ("從++到++...", "cong2++dao4++..."),
+        ("到lugar  A", "dao4lugar  A"),
+        ("去银行。", "qu4yin2hang2。"),
+        ("T恤", "Txu4"),
+        ("A + B", "A + B"),
         ("", ""),
     ],
 )
-def test_guess_structure_reads_the_hanzi_alone(structure, reading):
-    assert guess_structure(structure) == reading
+def test_guess_grammar_turns_only_the_hanzi_into_pinyin(word, reading):
+    assert guess_grammar(word) == reading
+    # Its own guess is already in the stored form.
+    assert normalise_grammar(word, reading) == reading
+
+
+@pytest.mark.parametrize(
+    "word, reading, syllables",
+    [
+        ("從 + A + 到", "cong2 + A + dao4", ["cong2", "dao4"]),
+        # Without the plain text, as older versions stored it.
+        ("從 + lugar A + 到", "cong2 dao4", ["cong2", "dao4"]),
+        # Plain text that looks like numbered pinyin, or touches it.
+        ("lugar1 + 到 + lugar2", "lugar1 + dao4 + lugar2", ["dao4"]),
+        ("a到b", "adao4b", ["dao4"]),
+        ("第3課", "di43ke4", ["di4", "ke4"]),
+        ("到A:女", "dao4A:nu:3", ["dao4", "nu:3"]),
+        # Plain text of the reading's own.
+        ("從 + A + 到", "cong2 + place + dao4", ["cong2", "dao4"]),
+        ("A", "A", []),
+        ("", "", []),
+    ],
+)
+def test_grammar_syllables_are_the_hanzis_alone(word, reading, syllables):
+    assert grammar_syllables(word, reading) == syllables
+
+
+@pytest.mark.parametrize(
+    "word, typed, stored",
+    [
+        ("從 + A + 到 + B + ……", "cong2 + A + dao4 + B + ...", "cong2 + A + dao4 + B + ..."),
+        ("從 + A + 到", "cóng  +  A + dào", "cong2  +  A + dao4"),
+        ("從 + lugar + 到", "Cóng + place + dào", "cong2 + place + dao4"),
+        ("去 + qué", "qù + qué", "qu4 + qué"),
+        ("女 + A", "nǚ + A", "nu:3 + A"),
+        ("T恤", "Txu1", "Txu1"),
+        # No tone: pinyin only while a hanzi lacks its syllable.
+        ("好 + a + 嗎", "hǎo + a + ma", "hao3 + a + ma5"),
+        ("好 + A", "hǎo + ma", "hao3 + ma"),
+        # Not pinyin: left alone, for the syllable count to tell.
+        ("從", "zhogn2", "zhogn2"),
+    ],
+)
+def test_normalise_grammar_converts_the_pinyin_and_keeps_the_rest(word, typed, stored):
+    assert normalise_grammar(word, typed) == stored
+
+
+@pytest.mark.parametrize(
+    "word, reading, shown",
+    [
+        ("從 + A + 到", "cong2 + A + dao4", "cóng + A + dào"),
+        ("從 + A + 到", "cong2 dao4", "cóng dào"),
+        ("你好！", "ni3hao3", "nǐhǎo！"),
+        ("A", "A", "A"),
+        ("A", "", ""),
+    ],
+)
+def test_display_grammar_reading(word, reading, shown):
+    assert display_grammar_reading(word, reading) == shown
+
+
+@pytest.mark.parametrize("syllable", ["dao4", "nu:3", "nv3", "ma5", "m2", "hng4"])
+def test_is_syllable(syllable):
+    assert is_syllable(syllable)
+
+
+@pytest.mark.parametrize("not_one", ["xyz3", "zhogn2", "lugar1"])
+def test_is_not_a_syllable(not_one):
+    assert not is_syllable(not_one)

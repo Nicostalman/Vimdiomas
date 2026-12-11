@@ -500,6 +500,11 @@ def test_hit_fields_chinese_reading_shows_the_words_slashes(reading):
     assert hit_fields(hit, CHARACTER_PHONETIC) == ["小/中/大號", "xiǎo/zhōng/dàhào", "talle"]
 
 
+def test_hit_fields_grammar_reading_keeps_its_plain_text():
+    hit = _hit(word="從 + A + 到", reading="cong2 + A + dao4", translation="", grammar=True)
+    assert hit_fields(hit, CHARACTER_PHONETIC) == ["從 + A + 到", "cóng + A + dào"]
+
+
 def test_hit_fields_alphabetical_entry_has_no_reading():
     hit = _hit(word="Haus", translation="house")
     assert hit_fields(hit, ALPHABETICAL) == ["Haus", "house"]

@@ -381,6 +381,15 @@ def test_search_content_pinyin_variants_find_the_reading(tmp_path, query):
     assert any(h.word == "你好" for h in hits)
 
 
+def test_search_content_pinyin_ignores_a_grammar_readings_plain_text(tmp_path):
+    (tmp_path / "G.md").write_text(
+        "# G\n\n## Distance [grammar]\n\n從 + A + 到\tcong2 + A + dao4\t\n", encoding="utf-8"
+    )
+    for query, found in (("cong dao", 1), ("congadao", 0)):
+        hits = _search(tmp_path, query, kind=CHARACTER_PHONETIC)
+        assert [hit.grammar for hit in hits] == [True] * found
+
+
 def test_search_content_pinyin_ignores_a_readings_slashes(tmp_path):
     """A guess keeps the word's `/`, and a query without it
     still finds the entry."""

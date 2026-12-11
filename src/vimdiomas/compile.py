@@ -13,7 +13,12 @@ from pathlib import Path
 from vimdiomas.languages import LanguageKind
 from vimdiomas.models import Deck, Entry, Explanation, Warning
 from vimdiomas.parser import parse
-from vimdiomas.pinyin import display_reading, is_hanzi, to_tone_mark_syllables
+from vimdiomas.pinyin import (
+    display_reading,
+    grammar_syllables,
+    is_hanzi,
+    to_tone_mark_syllables,
+)
 from vimdiomas.store import SourceReadError, read_source
 
 # Staleness cache for compile_all: maps each source .md's absolute path to a
@@ -181,10 +186,12 @@ def _pair_hanzi_pinyin(
 ) -> list[tuple[str, str]]:
     """Pair each character of `hanzi` with its pinyin syllable, in order: a
     non-hanzi character (or one reached after the syllables run out) pairs
-    with `""` — the rule behind `...` getting no pinyin underneath. Letters
+    with `""` — the rule behind `...` getting no pinyin underneath, whatever
+    plain text the reading repeats. Letters
     and digits in a row are one unit, so a line never breaks inside the
     `lugar` of a structure and it is spaced as a word."""
-    syllables = iter(to_tone_mark_syllables(pinyin, unsupported=unsupported))
+    numbered = " ".join(grammar_syllables(hanzi, pinyin))
+    syllables = iter(to_tone_mark_syllables(numbered, unsupported=unsupported))
     pairs = []
     for unit in _UNIT_RE.findall(hanzi):
         syllable = next(syllables, "") if is_hanzi(unit[0]) else ""
