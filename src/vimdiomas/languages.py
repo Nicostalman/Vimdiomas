@@ -23,14 +23,15 @@ class LanguageKind:
 
     `reading_label` is `None` when the kind has no reading. When `guess_reading`
     is set, the reading field is filled in as the user types, until it is edited
-    by hand. `guess_structure` does the same for a grammar structure.
+    by hand. `guess_grammar` does the same in a grammar category, where the reading
+    keeps the word's plain text.
     """
 
     name: str
     word_label: str
     reading_label: str | None
     guess_reading: Callable[[str], str] | None
-    guess_structure: Callable[[str], str] | None
+    guess_grammar: Callable[[str], str] | None
     cjk_font: str | None
 
     @property
@@ -43,7 +44,7 @@ CHARACTER_PHONETIC = LanguageKind(
     word_label="Hanzi",
     reading_label="Pinyin",
     guess_reading=pinyin.guess,
-    guess_structure=pinyin.guess_structure,
+    guess_grammar=pinyin.guess_grammar,
     cjk_font=CJK_FONT_NAME,
 )
 
@@ -54,7 +55,7 @@ ALPHABETICAL = LanguageKind(
     word_label="Word",
     reading_label=None,
     guess_reading=None,
-    guess_structure=None,
+    guess_grammar=None,
     cjk_font=None,
 )
 

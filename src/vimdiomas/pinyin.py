@@ -223,6 +223,17 @@ _PINYIN_RUN_RE = re.compile(
 _RUN_STEP_RE = re.compile(r"([^0-9]*)([0-9]?)")
 
 
+def _is_known(bare: str) -> bool:
+    # `m` is what `guess` gives 呣, but pypinyin's set only holds it
+    # tone-marked, as `ḿ`.
+    return bare in _valid_syllables() or bare in _SYLLABIC_CONSONANTS
+
+
+def is_syllable(numbered: str) -> bool:
+    """Whether a numbered syllable exists in Mandarin: `dao4`, not `xyz3`."""
+    return _is_known(numbered[:-1].replace("u:", "ü").replace("v", "ü"))
+
+
 def _normalise_run(run: str) -> str:
     out = []
     position = 0
@@ -234,10 +245,7 @@ def _normalise_run(run: str) -> str:
             out.append(from_tone_marks(letters))
             continue
         bare = letters.replace("u:", "ü").replace("v", "ü")
-        # `m` is what `guess` gives 呣, but pypinyin's set only holds it
-        # tone-marked, as `ḿ`.
-        known = bare in _valid_syllables() or bare in _SYLLABIC_CONSONANTS
-        if digit not in "012345" or not known:
+        if digit not in "012345" or not _is_known(bare):
             raise ValueError(f"not a numbered syllable: {letters + digit!r}")
         out.append(bare.replace("ü", "u:") + digit)
     return "".join(out)
@@ -295,11 +303,125 @@ def guess(hanzi: str) -> str:
     return "".join(out)
 
 
-def guess_structure(structure: str) -> str:
-    """The reading of a grammar structure, a pattern with hanzi between
-    placeholders: guess_structure("從 + lugar A + 到") is "cong2 dao4".
+# -- grammar ---------------------------------------------------------------
+#
+# A grammar word mixes hanzi with placeholders and plain text (從 + A + 到), and
+# its reading mirrors it: the hanzi as numbered syllables, the rest verbatim.
 
-    As in `guess`, only hanzi contribute syllables, but nothing else is kept:
-    the `+` and the placeholders would only get in the way of editing it. A
-    space separates one run of hanzi from the next."""
-    return " ".join(_guess_run(run.group()) for run in _HANZI_RUN_RE.finditer(structure))
+
+def guess_grammar(word: str) -> str:
+    """A grammar word with its hanzi turned into numbered pinyin and every
+    other character, spaces included, as it is:
+    guess_grammar("從 + A + 到") is "cong2 + A + dao4"."""
+    return _HANZI_RUN_RE.sub(lambda run: _guess_run(run.group()), word)
+
+
+# A run of letters and digits in a hand-typed grammar reading. The `:` is the
+# one of `u:`, so only before the rest of its syllable.
+_GRAMMAR_RUN_RE = re.compile(r"(?:[^\W_]|[\u0300-\u036f]|(?<=[uU]):(?=[^\W_]))+")
+
+
+def _word_units(word: str) -> list[str]:
+    """A grammar word's hanzi, one by one, and its runs of other letters and
+    digits. Spaces, punctuation and symbols are left out."""
+    units = []
+    for run in _GRAMMAR_RUN_RE.findall(word):
+        position = 0
+        for hanzi in _HANZI_RUN_RE.finditer(run):
+            units += [run[position : hanzi.start()], *hanzi.group()]
+            position = hanzi.end()
+        units.append(run[position:])
+    return [unit for unit in units if unit]
+
+
+def _aligned_syllables(word: str, reading: str) -> list[re.Match] | None:
+    """The syllable of each hanzi of `word`, found by walking both together,
+    so `lugar1` or the `a` of `adao4` (a到) isn't taken for pinyin. The word's
+    plain text may be missing from the reading. `None` if they don't match."""
+    syllables = []
+    position = 0
+
+    def skip() -> int:
+        run = _GRAMMAR_RUN_RE.search(reading, position)
+        return run.start() if run else len(reading)
+
+    for unit in _word_units(word):
+        position = skip()
+        if not is_hanzi(unit[0]):
+            if reading.startswith(unit, position):
+                position += len(unit)
+            continue
+        syllable = _SYLLABLE_RE.match(reading, position)
+        if syllable is None:
+            return None
+        syllables.append(syllable)
+        position = syllable.end()
+    return syllables if skip() == len(reading) else None
+
+
+def _grammar_matches(word: str, reading: str) -> list[re.Match]:
+    aligned = _aligned_syllables(word, reading)
+    return list(_SYLLABLE_RE.finditer(reading)) if aligned is None else aligned
+
+
+def grammar_syllables(word: str, reading: str) -> list[str]:
+    """The numbered syllables of a stored grammar reading, one per hanzi of
+    `word`, without the plain text around them. A reading that doesn't follow
+    its word gives whatever looks like a numbered syllable."""
+    return [match.group() for match in _grammar_matches(word, reading)]
+
+
+def display_grammar_reading(word: str, reading: str) -> str:
+    """A grammar entry's reading on one line, tone-marked, with its plain text
+    in place: "cong2 + A + dao4" is "cóng + A + dào". One with no plain text
+    of its own is shown as a vocabulary reading is."""
+    out = []
+    kept = []
+    position = 0
+    for match in _grammar_matches(word, reading):
+        kept.append(reading[position : match.start()])
+        out += [kept[-1], *to_tone_mark_syllables(match.group())]
+        position = match.end()
+    kept.append(reading[position:])
+    if not any(ch.isalnum() for ch in "".join(kept)):
+        return display_reading(word, reading)
+    return "".join(out) + kept[-1]
+
+
+def _is_toned(run: str) -> bool:
+    return any(ch in _CHAR_TO_TONE or ch in "012345" for ch in run)
+
+
+def normalise_grammar(word: str, reading: str) -> str:
+    """A hand-typed grammar reading to the stored form. Pinyin becomes
+    numbered; anything else stays as typed, and nothing is refused.
+
+    The word's own plain text is never pinyin. Of the rest, a run with a tone
+    is; one with none (`ma`, but also `lugar`) only counts as neutral-tone
+    pinyin when the word has hanzi still missing a syllable."""
+    if _aligned_syllables(word, reading) is not None:
+        return reading
+    hanzi = sum(map(is_hanzi, word))
+
+    def convert(with_neutral: bool) -> str:
+        plain = [unit for unit in _word_units(word) if not is_hanzi(unit[0])]
+
+        def convert_run(match: re.Match) -> str:
+            run = match.group()
+            if run in plain:
+                plain.remove(run)
+                return run
+            lowered = unicodedata.normalize("NFC", run.lower())
+            if not with_neutral and not _is_toned(lowered):
+                return run
+            try:
+                return _normalise_run(lowered)
+            except ValueError:
+                return run
+
+        return _GRAMMAR_RUN_RE.sub(convert_run, reading)
+
+    converted = convert(with_neutral=False)
+    if len(grammar_syllables(word, converted)) < hanzi:
+        converted = convert(with_neutral=True)
+    return converted

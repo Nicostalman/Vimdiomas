@@ -12,6 +12,7 @@ from typing import Literal
 from vimdiomas.languages import LanguageKind
 from vimdiomas.models import Deck, Explanation, Warning, ordered_categories
 from vimdiomas.parser import parse
+from vimdiomas.pinyin import grammar_syllables
 
 
 @dataclass
@@ -265,7 +266,9 @@ class ContentHit:
     a category (just its `name`). `source` is the file's absolute path;
     `file_label` is that path relative to the tree root, without `.md`.
     `category` names an entry's category, if it has one, for the location
-    string — never the hit's own name when the hit *is* a category row."""
+    string — never the hit's own name when the hit *is* a category row.
+    `grammar` says whether an entry is in a grammar category, where a reading
+    can hold plain text."""
 
     kind: HitKind
     source: Path
@@ -275,6 +278,7 @@ class ContentHit:
     reading: str = ""
     translation: str = ""
     name: str = ""
+    grammar: bool = False
 
 
 @dataclass
@@ -311,10 +315,14 @@ class ContentIndex:
         self.entries = rebuilt
 
 
-def _entry_matches(entry, folded_query: str, key_query: str) -> bool:
+def _entry_matches(entry, folded_query: str, key_query: str, *, grammar: bool) -> bool:
     if folded_query and (folded_query in fold(entry.word) or folded_query in fold(entry.translation)):
         return True
-    if key_query and key_query in pinyin_key(entry.reading):
+    reading = entry.reading
+    if grammar:
+        # The pinyin alone: the plain text around it is searched in the word.
+        reading = "".join(grammar_syllables(entry.word, reading))
+    if key_query and key_query in pinyin_key(reading):
         return True
     return False
 
@@ -346,10 +354,10 @@ def search_content(
             continue
         file_label = str(path.relative_to(tree_root).with_suffix(""))
 
-        def add_entry(entry, category: str | None) -> None:
+        def add_entry(entry, category: str | None, *, grammar: bool = False) -> None:
             if isinstance(entry, Explanation):
                 return
-            if _entry_matches(entry, folded_query, key_query):
+            if _entry_matches(entry, folded_query, key_query, grammar=grammar):
                 hits.append(
                     ContentHit(
                         kind="entry",
@@ -359,6 +367,7 @@ def search_content(
                         word=entry.word,
                         reading=entry.reading,
                         translation=entry.translation,
+                        grammar=grammar,
                     )
                 )
 
@@ -376,6 +385,6 @@ def search_content(
                     )
                 )
             for entry in category.entries:
-                add_entry(entry, category.name)
+                add_entry(entry, category.name, grammar=category.grammar)
 
     return hits

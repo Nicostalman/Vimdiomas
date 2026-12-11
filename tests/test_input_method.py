@@ -1,5 +1,5 @@
 from vimdiomas import input_method
-from vimdiomas.input_method import switch_to
+from vimdiomas.input_method import LatestSwitch, switch_to
 
 
 def test_switch_to_passes_the_source_id_through(monkeypatch):
@@ -21,3 +21,14 @@ def test_switch_to_does_nothing_without_a_configured_source(monkeypatch):
     switch_to("")
 
     assert calls == []
+
+
+def test_latest_switch_skips_the_one_that_was_overtaken():
+    done = []
+    latest = LatestSwitch()
+    latest.ask("a")
+    latest.ask("b")
+    latest.run(done.append)
+    latest.run(done.append)
+
+    assert done == ["b"]

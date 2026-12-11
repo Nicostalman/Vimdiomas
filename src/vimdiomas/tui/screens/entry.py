@@ -18,7 +18,7 @@ from textual.widgets._tree import TreeNode
 
 from vimdiomas.compile import notebook_path_for
 from vimdiomas.config import NotebookConfig
-from vimdiomas.input_method import switch_to
+from vimdiomas.input_method import LatestSwitch, switch_to
 from vimdiomas.models import (
     GRAMMAR_MARKER,
     Category,
@@ -28,7 +28,14 @@ from vimdiomas.models import (
     explanation_problem,
 )
 from vimdiomas.parser import parse
-from vimdiomas.pinyin import is_hanzi, normalise, syllable_count
+from vimdiomas.pinyin import (
+    grammar_syllables,
+    is_hanzi,
+    is_syllable,
+    normalise,
+    normalise_grammar,
+    syllable_count,
+)
 from vimdiomas.store import (
     DirNode,
     FileNode,
@@ -96,6 +103,10 @@ FOOTER_HINT = (
 )
 
 
+# One for the whole app: the input source is the machine's, not a field's.
+_INPUT_SWITCH = LatestSwitch()
+
+
 class WordInput(TextField):
     """The word field (hanzi, for Chinese): switches the system input source
     on focus/blur.
@@ -115,7 +126,11 @@ class WordInput(TextField):
     otherwise re-trigger the switch and loop forever. `Focus.from_app_focus`
     and `App.app_focus` (both set by Textual before either event reaches a
     widget — see `App._watch_app_focus`) distinguish that OS-level blip from
-    a real user-driven focus change and are used to ignore it.
+    a real user-driven focus change and are used to ignore it. They aren't
+    enough for a quick round trip: the window can be back, and `app_focus`
+    true again, before this widget handles its Blur. The screen has given it
+    the focus back by then, so a Blur that finds it still focused is ignored
+    too.
 
     `macism` itself takes 80-300ms per call (it simulates a keypress, not a
     silent API call). Run synchronously, that stalls Textual's event loop —
@@ -124,12 +139,13 @@ class WordInput(TextField):
     thread instead, owned by `self.app` (not `self`) so a switch started on
     blur still finishes even if leaving the screen right after unmounts this
     widget — see M3's identical `run_worker` ownership call in this same
-    module.
+    module. `LatestSwitch` keeps two of those threads from overlapping.
     """
 
     def _switch(self, source_id: str) -> None:
+        _INPUT_SWITCH.ask(source_id)
         self.app.run_worker(
-            partial(switch_to, source_id), thread=True, group="input-method"
+            partial(_INPUT_SWITCH.run, switch_to), thread=True, group="input-method"
         )
 
     def _on_focus(self, event: Focus) -> None:
@@ -139,7 +155,7 @@ class WordInput(TextField):
 
     def _on_blur(self, event: Blur) -> None:
         super()._on_blur(event)
-        if self.app.app_focus:
+        if self.app.app_focus and self.screen.focused is not self:
             self._switch(self.screen.config.translation_input_method)
 
 
@@ -639,7 +655,7 @@ class EntryScreen(PanelScreen):
     def _apply_target_state(self, target: NodeData | None) -> None:
         is_valid = target is not None
         is_new_category = bool(target and target.kind == "new_category")
-        is_grammar_category = bool(target and target.kind == "category" and target.grammar)
+        is_grammar_category = self._is_grammar_target()
 
         self.query_one("#target-warning", Static).display = not is_valid
         self.query_one("#category-name", Input).display = is_new_category
@@ -733,15 +749,17 @@ class EntryScreen(PanelScreen):
         # Off again: a structure is usually followed by its examples.
         self.query_one("#structure", ClickToggle).value = False
 
+    def _is_grammar_target(self) -> bool:
+        target = self._active_target
+        return bool(target and target.kind == "category" and target.grammar)
+
     def _is_structure(self) -> bool:
         return self.query_one("#structure", ClickToggle).value
 
     @on(ClickToggle.Changed, "#structure")
     def _on_structure_toggled(self) -> None:
-        """The word is read again the other way, unless the reading is the
-        user's own, and is where the focus goes: it is what comes next."""
+        """The focus goes to the word: it is what comes next."""
         self._apply_target_state(self._active_target)
-        self._update_reading()
         self.query_one("#word", Input).focus()
 
     @on(Input.Changed, "#word")
@@ -756,7 +774,7 @@ class EntryScreen(PanelScreen):
         """Guess the word's reading, and show it unless it was edited by
         hand."""
         kind = self.config.kind
-        guess_reading = kind.guess_structure if self._is_structure() else kind.guess_reading
+        guess_reading = kind.guess_grammar if self._is_grammar_target() else kind.guess_reading
         if guess_reading is None:
             return
         word = self.query_one("#word", Input).value
@@ -781,16 +799,26 @@ class EntryScreen(PanelScreen):
         """The reading to save with `word`. A hand edit is normalised and
         checked first; one that fails is reported, the field
         takes focus, and this gives `None`: the caller writes nothing and
-        leaves the form as it is."""
+        leaves the form as it is. In a grammar category only the hanzi's
+        syllables are checked: any other text is kept as typed."""
         reading = self._read_reading()
         if not self._is_hand_edit():
             return reading
-        try:
-            normalised = normalise(reading)
-        except ValueError:
-            self._refuse_reading(f'"{reading}" isn\'t pinyin.')
-            return None
-        syllables = syllable_count(normalised)
+        if self._is_grammar_target():
+            normalised = normalise_grammar(word, reading)
+            found = grammar_syllables(word, normalised)
+            wrong = next((s for s in found if not is_syllable(s)), None)
+            if wrong is not None:
+                self._refuse_reading(f'"{wrong}" isn\'t pinyin.')
+                return None
+            syllables = len(found)
+        else:
+            try:
+                normalised = normalise(reading)
+            except ValueError:
+                self._refuse_reading(f'"{reading}" isn\'t pinyin.')
+                return None
+            syllables = syllable_count(normalised)
         hanzi = sum(map(is_hanzi, word))
         if syllables != hanzi:
             unit = "syllable" if syllables == 1 else "syllables"

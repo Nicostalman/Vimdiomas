@@ -288,6 +288,13 @@ def test_a_note_in_a_grammar_category_is_not_printed(kind):
             r"\HanziPinyin{lugar}{}\HanziPinyin{ }{}\HanziPinyin{A}{}\HanziPinyin{ }{}"
             r"\HanziPinyin{+}{}\HanziPinyin{ }{}\HanziPinyin{到}{dào}",
         ),
+        (
+            CHARACTER_PHONETIC,
+            "cong2 + lugar A + dao4",
+            r"\HanziPinyin{從}{cóng}\HanziPinyin{ }{}\HanziPinyin{+}{}\HanziPinyin{ }{}"
+            r"\HanziPinyin{lugar}{}\HanziPinyin{ }{}\HanziPinyin{A}{}\HanziPinyin{ }{}"
+            r"\HanziPinyin{+}{}\HanziPinyin{ }{}\HanziPinyin{到}{dào}",
+        ),
         (ALPHABETICAL, "", r"\GrammarWord{從 + lugar A + 到}"),
     ],
 )

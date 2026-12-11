@@ -1,3 +1,4 @@
+import time
 from pathlib import Path
 
 import pytest
@@ -896,6 +897,50 @@ async def test_os_focus_roundtrip_does_not_reswitch_input_method(source_tree, mo
         assert english_calls == []
 
 
+async def test_a_fast_os_focus_roundtrip_keeps_the_hanzi_input_method(source_tree, monkeypatch):
+    """The window is back before the field hears that it lost focus, so
+    `app_focus` is already true by then: still not the user leaving it."""
+    switched = []
+    monkeypatch.setattr("vimdiomas.tui.screens.entry.switch_to", switched.append)
+    app = _HostApp(source_tree)
+    async with app.run_test() as pilot:
+        await _on_meat(pilot)
+        await pilot.press("enter")
+        await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+
+        for _ in range(5):
+            pilot.app.post_message(events.AppBlur())
+            pilot.app.post_message(events.AppFocus())
+            await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+
+        assert pilot.app.focused.id == "word"
+        assert switched == [HANZI_SOURCE]
+
+
+async def test_the_last_input_method_asked_for_is_the_one_left_on(source_tree, monkeypatch):
+    """Each switch is a process that takes a while: two at once could finish
+    in either order. The one to the translation's is the slow one here."""
+    delays = iter([0, 0.3, 0])
+    current = []
+
+    def slow_switch(source_id):
+        time.sleep(next(delays, 0))
+        current.append(source_id)
+
+    monkeypatch.setattr("vimdiomas.tui.screens.entry.switch_to", slow_switch)
+    app = _HostApp(source_tree)
+    async with app.run_test() as pilot:
+        await _on_meat(pilot)
+        for field_id in ("word", "translation", "word"):
+            pilot.app.screen.query_one(f"#{field_id}").focus()
+            await pilot.pause()
+        await pilot.app.workers.wait_for_complete()
+
+        assert current[-1] == HANZI_SOURCE
+
+
 async def test_unconfigured_language_switches_nothing(source_tree, monkeypatch):
     """With no input methods in the config — the only real case being a
     machine with none enabled — focusing hanzi must not reach the platform
@@ -1242,7 +1287,7 @@ async def test_neither_tab_nor_shift_tab_reaches_the_structure_toggle(grammar_tr
             assert "structure" not in seen
 
 
-async def test_a_structure_is_saved_with_its_hanzi_pinyin_and_no_translation(grammar_tree):
+async def test_a_structure_is_saved_with_its_pinyin_and_no_translation(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test(size=(120, 50)) as pilot:
         await _open_explanation(pilot)
@@ -1250,11 +1295,11 @@ async def test_a_structure_is_saved_with_its_hanzi_pinyin_and_no_translation(gra
         screen.query_one("#word").value = "從+A+到+..."
         screen.query_one("#translation").value = "left over"
         await pilot.pause()
-        assert screen.query_one("#reading").value == "cong2++dao4+..."
+        assert screen.query_one("#reading").value == "cong2+A+dao4+..."
 
         await pilot.click("#structure")
         await pilot.pause()
-        assert screen.query_one("#reading").value == "cong2 dao4"
+        assert screen.query_one("#reading").value == "cong2+A+dao4+..."
         assert screen.query_one("#translation").display is False
         assert pilot.app.focused.id == "word"
 
@@ -1266,7 +1311,7 @@ async def test_a_structure_is_saved_with_its_hanzi_pinyin_and_no_translation(gra
         await pilot.press("enter")
         await pilot.pause()
 
-        assert _g_items(grammar_tree)[-1] == Entry("從+A+到+...", "cong2 dao4", "")
+        assert _g_items(grammar_tree)[-1] == Entry("從+A+到+...", "cong2+A+dao4+...", "")
         # Off again, for the examples.
         assert screen.query_one("#structure", ClickToggle).value is False
         assert screen.query_one("#translation").display is True
@@ -1286,6 +1331,35 @@ async def test_toggling_structure_keeps_a_hand_edited_reading(grammar_tree):
         screen._create_entry()
         await pilot.pause()
         assert _g_items(grammar_tree)[-1] == Entry("還是 + A", "hai2 shi4", "")
+
+
+async def test_a_grammar_reading_keeps_the_plain_text_as_typed(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test(size=(120, 50)) as pilot:
+        await _open_explanation(pilot)
+        await _fill(pilot, word="從 + A + 到 + B + ……")
+        assert _value(pilot, "reading") == "cong2 + A + dao4 + B + ……"
+
+        await _fill(pilot, reading="cóng + A + dao4 + B + ...")
+        pilot.app.screen._create_entry()
+        await pilot.pause()
+
+        assert _errors(pilot) == []
+        assert _g_items(grammar_tree)[-1].reading == "cong2 + A + dao4 + B + ..."
+
+
+async def test_a_grammar_reading_still_needs_a_syllable_per_hanzi(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test(size=(120, 50)) as pilot:
+        await _open_explanation(pilot)
+        before = _g_items(grammar_tree)
+        await _fill(pilot, word="從 + A + 到", reading="cong2 + A")
+        pilot.app.screen._create_entry()
+        await pilot.pause()
+
+        assert _errors(pilot) == ['"cong2 + A" has 1 syllable for 2 hanzi.']
+        assert _g_items(grammar_tree) == before
+        assert pilot.app.focused.id == "reading"
 
 
 @pytest.mark.parametrize(

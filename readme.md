@@ -39,9 +39,13 @@ The explanation box has vim's two basic modes. You start in insert mode; Esc goe
 - editing: `x X s r J`, and `d c y` with a movement, doubled (`dd`) or with `iw`/`aw`
 - `D C S Y`, `p P`, `u` and Ctrl+R, and counts (`3w`, `2dd`)
 
+### Pinyin in grammar
+
+In a grammar category the pinyin field copies what you write and only turns the characters into pinyin: 從 + A + 到 gives `cong2 + A + dao4`. When you edit it, letters, spaces and symbols are kept as you type them; the only check is that there is one syllable per character. The PDF prints the pinyin under its characters and nothing under the rest.
+
 ### Structures
 
-To show a pattern rather than an example, such as 從 + lugar A + 到 + lugar B, click **Structure** above the word. The translation field goes away, and the pinyin is filled in for the characters alone (`cong2 dao4`), with Tab taking you to it. The switch turns itself off after Create.
+To show a pattern rather than an example, such as 從 + lugar A + 到 + lugar B, click **Structure** above the word. The translation field goes away, and Tab takes you to the pinyin. The switch turns itself off after Create.
 
 In the markdown, a grammar category is marked with `[grammar]` at the end of its heading (the marker doesn't appear in the PDF). Inside it, a line of plain text is an explanation, and a row with tabs is an entry:
 
@@ -56,7 +60,7 @@ In the markdown, a grammar category is marked with `[grammar]` at the end of its
 
 To ask how far one place is from another:
 
-A 离 B 远不远	li2 yuan3bu4yuan3	
+A 离 B 远不远	A li2 B yuan3bu4yuan3	
 
 你家离公园远不远？	ni3jia1li2gong1yuan2yuan3bu4yuan3？	Is your house far from the park?
 ```
