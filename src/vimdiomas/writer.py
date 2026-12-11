@@ -9,6 +9,7 @@ from vimdiomas.models import (
     Deck,
     Entry,
     Explanation,
+    KeptLine,
     category_heading,
     explanation_problem,
     ordered_categories,
@@ -57,33 +58,52 @@ def _render_entries(lines: list[str], entries: list[Entry], kind: LanguageKind) 
             lines.append(f"    *{entry.note}*")
 
 
-def _vocabulary_entries(category: Category) -> list[Entry]:
-    """`category`'s entries, refusing an explanation: under a vocabulary
-    heading its line would read back as an unrecognized line."""
-    for item in category.entries:
-        if isinstance(item, Explanation):
-            raise ValueError(f"{category.name!r}: a vocabulary category has no explanations")
-    return category.entries  # type: ignore[return-value]
+def _render_kept(lines: list[str], kept: list[KeptLine]) -> None:
+    """The lines the parser didn't recognize, exactly as they were."""
+    for line in kept:
+        if line.blank_before and lines and lines[-1] != "":
+            lines.append("")
+        lines.append(line.text)
+        if line.blank_after:
+            lines.append("")
 
 
-def _render_grammar_items(lines: list[str], category: Category, kind: LanguageKind) -> None:
-    """A grammar category's entries and explanations, in order. A run of
-    entries is written together, one row after another, as in a vocabulary
-    category; an explanation is one line of its own with a blank line either
-    side, so the file reads as paragraphs."""
-    for item in category.entries:
+def _render_items(
+    lines: list[str],
+    items: list[Entry | Explanation],
+    kept: list[KeptLine],
+    kind: LanguageKind,
+) -> None:
+    """A section's entries and explanations, in order, with the kept lines in
+    their places between them. A run of entries is written together, one row
+    after another; an explanation is one line of its own with a blank line
+    either side, so the file reads as paragraphs."""
+    for index, item in enumerate(items):
+        _render_kept(lines, [line for line in kept if line.index == index])
         if isinstance(item, Explanation):
-            problem = explanation_problem(item.text)
-            if problem is not None:
-                raise ValueError(f"{category.name!r}: {problem}")
             if lines[-1] != "":
                 lines.append("")
             lines.append(item.text.strip())
             lines.append("")
         else:
             _render_entries(lines, [item], kind)
-    if lines[-1] == "":
+    _render_kept(lines, [line for line in kept if line.index >= len(items)])
+    # The section's own blank line follows.
+    if (items or kept) and lines[-1] == "":
         lines.pop()
+
+
+def _check_explanations(category: Category) -> None:
+    """Refuse an explanation that wouldn't read back as one. Under a
+    vocabulary heading none would: its line is an unrecognized one there."""
+    for item in category.entries:
+        if not isinstance(item, Explanation):
+            continue
+        if not category.grammar:
+            raise ValueError(f"{category.name!r}: a vocabulary category has no explanations")
+        problem = explanation_problem(item.text)
+        if problem is not None:
+            raise ValueError(f"{category.name!r}: {problem}")
 
 
 def _render_tag(tag: str) -> str:
@@ -104,25 +124,27 @@ def _render_tag(tag: str) -> str:
 
 
 def write(deck: Deck, *, kind: LanguageKind) -> str:
-    lines: list[str] = [f"# {deck.title}", ""]
+    lines: list[str] = []
+    _render_kept(lines, deck.kept_above)
+    lines += [f"# {deck.title}", ""]
 
-    if deck.uncategorized:
-        _render_entries(lines, deck.uncategorized, kind)
+    if deck.uncategorized or deck.kept:
+        _render_items(lines, deck.uncategorized, deck.kept, kind)
         lines.append("")
 
     for category in ordered_categories(deck.categories):
         lines.append(f"## {category_heading(category)}")
         lines.append("")
-        if category.grammar:
-            _render_grammar_items(lines, category, kind)
-        else:
-            _render_entries(lines, _vocabulary_entries(category), kind)
+        _check_explanations(category)
+        _render_items(lines, category.entries, category.kept, kind)
         lines.append("")
 
-    if deck.tags:
+    if deck.tags or deck.kept_tags:
         lines.append("## Tags")
         lines.append("")
-        lines.append(" ".join(_render_tag(tag) for tag in deck.tags))
+        if deck.tags:
+            lines.append(" ".join(_render_tag(tag) for tag in deck.tags))
+        _render_kept(lines, deck.kept_tags)
 
     while lines and lines[-1] == "":
         lines.pop()

@@ -47,7 +47,7 @@ In a grammar category the pinyin field copies what you write and only turns the 
 
 To show a pattern rather than an example, such as 從 + lugar A + 到 + lugar B, click **Structure** above the word. The translation field goes away, and Tab takes you to the pinyin. The switch turns itself off after Create.
 
-In the markdown, a grammar category is marked with `[grammar]` at the end of its heading (the marker doesn't appear in the PDF). Inside it, a line of plain text is an explanation, and a row with tabs is an entry. A structure's row ends in a tab, where its translation would go; if your editor deletes it, the row is still read:
+In the markdown, a grammar category is marked with `[grammar]` at the end of its heading (the marker doesn't appear in the PDF). Inside it, a line of plain text is an explanation, and a row with tabs is an entry. A structure's row ends in a tab, where its translation would go; if your editor deletes it, the row is still read. A line the app can't read gets a warning and isn't printed, but it stays in the file where you wrote it:
 
 ```markdown
 # Unit 6

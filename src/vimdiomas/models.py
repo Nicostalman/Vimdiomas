@@ -18,6 +18,21 @@ class Explanation:
     text: str
 
 
+@dataclass
+class KeptLine:
+    """A line the parser doesn't recognize. It is never rendered: it is here
+    so the writer can put it back as it was, next to the same entries.
+
+    `index` is how many items of its list come before it, so items added at
+    the end go after it. `blank_before` and `blank_after` are the blank lines
+    around it."""
+
+    index: int
+    text: str
+    blank_before: bool = False
+    blank_after: bool = False
+
+
 # What marks a category heading as grammar: `## Name [grammar]`. A heading
 # without it is a vocabulary category.
 GRAMMAR_MARKER = "[grammar]"
@@ -30,11 +45,13 @@ class Category:
     `## Name [grammar]`) holds entries and explanations, in the order they
     were added, and renders each entry as a stacked word/reading/translation
     unit with the explanations as paragraphs between them. An entry with no
-    translation there is a structure, a pattern such as `從 + A + 到`."""
+    translation there is a structure, a pattern such as `從 + A + 到`.
+    `kept` is the section's unrecognized lines."""
 
     name: str
     entries: list[Entry | Explanation] = field(default_factory=list)
     grammar: bool = False
+    kept: list[KeptLine] = field(default_factory=list)
 
 
 def split_category_heading(heading: str) -> tuple[str, bool]:
@@ -75,10 +92,17 @@ def explanation_problem(text: str) -> str | None:
 
 @dataclass
 class Deck:
+    """A file. Its unrecognized lines are kept by where they are: above the
+    `# ` header (`kept_above`), among the uncategorized entries (`kept`) or in
+    the tag block (`kept_tags`). A category has its own."""
+
     title: str
     uncategorized: list[Entry] = field(default_factory=list)
     categories: list[Category] = field(default_factory=list)
     tags: list[str] = field(default_factory=list)
+    kept_above: list[KeptLine] = field(default_factory=list)
+    kept: list[KeptLine] = field(default_factory=list)
+    kept_tags: list[KeptLine] = field(default_factory=list)
 
 
 @dataclass

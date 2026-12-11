@@ -374,3 +374,45 @@ def test_a_non_trivial_change_is_what_the_tui_reads(text):
     shape = ([c.name for c in deck.categories], bool(deck.uncategorized))
     before, _ = parse("# Food\n\n## Meat\n\n牛肉\tniu2rou4\tbeef\n", "Food", kind=CHARACTER_PHONETIC)
     assert shape != ([c.name for c in before.categories], bool(before.uncategorized))
+
+
+# -- lines the parser doesn't recognize ---------------------------------------
+
+
+KEPT = [
+    (
+        "each in its place",
+        "# U\n\nprose\n你\tni3\tyou\n\n### sub\n\n## A\n\n你好\tni3hao3\n好\thao3\tgood\n"
+        "| a | b |\n| - | - |\n從\tcong2\tfrom\n\n## G [grammar]\n\nHi.\n\n從+A\tfrom A\n"
+        "\n到\tdao4\tto\n### end\n",
+    ),
+    ("above the header", "---\ntitle: U\n---\n\n# U\n\n## A\n\n你\tni3\tyou\n"),
+    ("nothing else in its section", "# U\n\nprose\n\n## A\n\n你\tni3\n"),
+    ("a second note", "# U\n\n你\tni3\tyou\n    *one*\n    *two*\n好\thao3\tgood\n"),
+    ("a stray note", "# U\n\n你\tni3\tyou\n\n    *stray*\n"),
+    ("in the tag block", "# U\n\n## Tags\n\n#fruit\n#\"don't\n你\tni3\tyou\n"),
+    ("a tag block with no tags", "# U\n\n## Tags\n\n#\"don't\n"),
+]
+
+
+@pytest.mark.parametrize("text", [text for _, text in KEPT], ids=[label for label, _ in KEPT])
+def test_unrecognized_lines_are_written_back_as_they_were(text):
+    deck, warnings = parse(text, "U", kind=CHARACTER_PHONETIC)
+    assert warnings
+    assert write(deck, kind=CHARACTER_PHONETIC) == text
+
+
+def test_an_entry_added_at_the_end_goes_after_the_kept_lines():
+    text = "# U\n\n## A\n\n你\tni3\n\n## B\n\n好\thao3\tgood\n"
+    deck, _ = parse(text, "U", kind=CHARACTER_PHONETIC)
+    deck.categories[0].entries.append(Entry("到", "dao4", "to"))
+    deck.categories.reverse()
+    assert write(deck, kind=CHARACTER_PHONETIC) == (
+        "# U\n\n## B\n\n好\thao3\tgood\n\n## A\n\n你\tni3\n\n到\tdao4\tto\n"
+    )
+
+
+def test_a_stray_note_under_a_late_header_does_not_become_an_entrys_note():
+    deck, _ = parse("你\tni3\tyou\n\n# U\n    *stray*\n", "U", kind=CHARACTER_PHONETIC)
+    again, _ = parse(write(deck, kind=CHARACTER_PHONETIC), "U", kind=CHARACTER_PHONETIC)
+    assert again.uncategorized[0].note is None
