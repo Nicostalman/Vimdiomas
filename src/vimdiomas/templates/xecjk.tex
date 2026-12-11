@@ -31,6 +31,11 @@ $if(cjkfont)$
 % `...` in a heading is U+2026, which xeCJK sets in the CJK font as a
 % mid-height ⋯: the Latin font's ellipsis is the right one.
 \xeCJKDeclareCharClass{Default}{"2026}
+% ⋯ (what a Chinese keyboard types for an ellipsis) is in neither font, so it
+% printed as nothing: it is drawn as the math dots, which are the same sign.
+\xeCJKDeclareCharClass{Default}{"22EF}
+\catcode"22EF=\active
+\protected\def⋯{\ensuremath{\cdots}}
 $endif$
 % Latin text already fell back to this silently; \setmainfont can't find it
 % by name via fontspec's system-font search on every machine (it isn't a
@@ -53,36 +58,66 @@ $endif$
 % paragraph right after it is never indented) already gives exactly this
 % look, so it's left unredefined.
 
-% Grammar triads: a hanzi character stacked over its own pinyin syllable
-% (or nothing), sized to its own content so a run of these concatenates with
-% no per-character gap and no shared column width across characters.
+% Grammar. The look of a grammar category is all here: the renderer only says
+% what each thing is (\GrammarExplanation, \GrammarStructure, \GrammarExample).
+% Each is made of paragraphs of its own, and the space below it is an
+% \addvspace, so before a heading the larger of the two gaps counts, not both.
+% The page never breaks inside a structure or an example, nor right after an
+% explanation.
+\newcommand{\GrammarExplanationGap}{0.45em}
+\newcommand{\GrammarStructureGap}{0.8em}
+\newcommand{\GrammarExampleGap}{0.8em}
+\newcommand{\GrammarTranslationGap}{0.05em} % between the pinyin and it
+\newlength{\GrammarIndent}
+\setlength{\GrammarIndent}{1.3em}
+\newcommand{\GrammarMark}{\textcolor{gray}{\normalsize\guilsinglright}}
+
+% The sizes of a word and of the pinyin under it: an example's by default, a
+% structure sets its own.
+\newcommand{\GrammarWordSize}{\Large}
+\newcommand{\GrammarPinyinSize}{\scriptsize}
+
+% A hanzi character stacked over its own pinyin syllable (or nothing), sized
+% to its own content so a run of these concatenates with no per-character gap
+% and no shared column width across characters.
 % Rows at \arraystretch 1 (not the vocabulary table's global 1.6, below) with
-% a negative row skip, so the pinyin sits close under its hanzi.
+% a negative row skip, so the pinyin sits close under its hanzi; \normalsize
+% because the rows' height follows the size around the table.
 \newcommand{\HanziPinyin}[2]{%
-  {\renewcommand{\arraystretch}{1}%
+  {\normalsize\renewcommand{\arraystretch}{1}%
   \begin{tabular}[t]{@{}c@{}}
-    {\Large #1} \\[-0.35em]
-    {\scriptsize\color{gray} #2}
+    {\GrammarWordSize #1} \\[-0.35em]
+    {\GrammarPinyinSize\color{gray} #2}
   \end{tabular}}%
   \allowbreak % a long phrase wraps between units, not past the margin
 }
 
-% Grammar entries without a pinyin row: the word alone, large. A parbox
-% rather than a bare \Large run, because a \Large run inside the grammar
-% block's one body-size paragraph takes that paragraph's body-size line
-% spacing, so a phrase that wraps would have its lines collide; the box is its
-% own paragraph, set under \Large's own \baselineskip.
-\newcommand{\GrammarWord}[1]{%
-  \parbox[t]{\linewidth}{\raggedright\Large #1\par}%
-}
+\newcommand{\GrammarExplanation}[1]{%
+  \par\noindent #1\par\nopagebreak\addvspace{\GrammarExplanationGap}}
 
-% A grammar entry's translation: a step above the pinyin (\scriptsize) and
-% below the explanations (body size), so the prose stands out from the
-% examples. A parbox for \GrammarWord's reason; the strut gives a one-line and
-% a wrapped translation the same depth, and so the same gap below.
-\newcommand{\GrammarTranslation}[1]{%
-  \parbox[t]{\linewidth}{\raggedright\footnotesize #1\strut\par}%
-}
+% A pattern such as 從 + A + 到: centered, at the explanations' size.
+\newcommand{\GrammarStructure}[1]{%
+  \par\begingroup
+  \interlinepenalty=10000
+  \renewcommand{\GrammarWordSize}{\normalsize}%
+  \renewcommand{\GrammarPinyinSize}{\tiny}%
+  \centering #1\par
+  \endgroup
+  \addvspace{\GrammarStructureGap}}
+
+% An example and its translation, indented behind a small mark. The
+% translation is a step above the pinyin and below the explanations, so the
+% prose stands out from the examples.
+\newcommand{\GrammarExample}[2]{%
+  \par\begingroup
+  \interlinepenalty=10000
+  \raggedright\setlength{\leftskip}{\GrammarIndent}%
+  {\GrammarWordSize\noindent
+   \llap{\makebox[\GrammarIndent][l]{\GrammarMark}}#1\par}%
+  \nobreak\vspace{\GrammarTranslationGap}%
+  {\footnotesize\noindent #2\par}%
+  \endgroup
+  \addvspace{\GrammarExampleGap}}
 
 % Vocabulary tables: the last column (translation and note)
 % wraps inside its own column, so it needs a width, which is whatever the

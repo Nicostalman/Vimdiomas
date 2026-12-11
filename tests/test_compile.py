@@ -166,19 +166,26 @@ def test_render_markdown_interleaves_explanations_with_entries_in_order():
     second = markdown.index("Offers a choice.")
     huo = markdown.index(r"\HanziPinyin{或}{huò}")
     assert first < he < ye < second < huo
-    # The two consecutive entries share one block; each explanation is a
-    # block of its own.
-    assert markdown.count("```{=latex}") == 4
+    assert markdown.count("```{=latex}") == 1
 
 
-def test_render_markdown_explanation_is_an_unindented_escaped_paragraph():
+def test_render_markdown_explanation_is_escaped_and_curled():
     deck = Deck(
         title="G",
         categories=[Category(name="Use", grammar=True, entries=[Explanation('Use "A & B" 50%')])],
     )
     markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
-    gap = compile_module.GRAMMAR_EXPLANATION_GAP
-    assert rf"\noindent Use “A \& B” 50\%\par\nopagebreak\vspace{{{gap}}}" in markdown
+    assert r"\GrammarExplanation{Use “A \& B” 50\%}" in markdown
+
+
+def test_an_explanations_hanzi_get_their_pinyin_only_in_a_language_with_a_reading():
+    deck = Deck(
+        title="G",
+        categories=[Category(name="Use", grammar=True, entries=[Explanation('他说"要"')])],
+    )
+    chinese = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    assert r"\GrammarExplanation{他说 (tāshuō)“要 (yào)”}" in chinese
+    assert r"\GrammarExplanation{他说“要”}" in render_markdown(deck, kind=ALPHABETICAL)
 
 
 def test_render_markdown_has_no_level_three_headings():
@@ -264,8 +271,6 @@ def test_render_markdown_grammar_category_emits_hanzipinyin_not_longtable():
 
     assert r"\HanziPinyin" in markdown
     assert "longtable" not in markdown
-    assert f"\\\\*[{compile_module.GRAMMAR_PINYIN_GAP}]" in markdown
-    assert f"\\\\[{compile_module.GRAMMAR_ENTRY_GAP}]" in markdown
 
 
 @pytest.mark.parametrize("kind", [CHARACTER_PHONETIC, ALPHABETICAL])
@@ -274,7 +279,7 @@ def test_a_note_in_a_grammar_category_is_not_printed(kind):
     entry = Entry("啊", reading, "ah", note="an old note")
     deck = Deck(title="G", categories=[Category(name="Use", entries=[entry], grammar=True)])
     markdown = render_markdown(deck, kind=kind)
-    assert r"\GrammarTranslation{ah}" in markdown
+    assert "{ah}" in markdown
     assert "an old note" not in markdown
 
 
@@ -295,63 +300,17 @@ def test_a_note_in_a_grammar_category_is_not_printed(kind):
             r"\HanziPinyin{lugar}{}\HanziPinyin{ }{}\HanziPinyin{A}{}\HanziPinyin{ }{}"
             r"\HanziPinyin{+}{}\HanziPinyin{ }{}\HanziPinyin{到}{dào}",
         ),
-        (ALPHABETICAL, "", r"\GrammarWord{從 + lugar A + 到}"),
+        (ALPHABETICAL, "", "從 + lugar A + 到"),
     ],
 )
 def test_a_structure_is_its_head_line_alone(kind, reading, head):
-    """No translation, so no line for one: the entry gap comes right after."""
     structure = Entry("從 + lugar A + 到", reading, "")
     deck = Deck(
-        title="G", categories=[Category(name="Use", entries=[structure, structure], grammar=True)]
+        title="G", categories=[Category(name="Use", entries=[structure], grammar=True)]
     )
     lines = render_markdown(deck, kind=kind).splitlines()
-    gap = compile_module.GRAMMAR_ENTRY_GAP
-    assert rf"{head} {compile_module.ENTRY_BREAK}\\[{gap}]" in lines
-    assert rf"{head}\par\interlinepenalty=0\vspace{{{gap}}}" in lines
-    assert not any("GrammarTranslation" in line for line in lines)
-
-
-def test_render_markdown_grammar_entry_never_breaks_the_page_inside_itself():
-    """The block forbids a page break between its lines (`\\interlinepenalty`
-    and `\\\\*`, whose gap would otherwise be a breakpoint of its own) except
-    where an entry ends, so the hanzi never sit at the foot of a page with
-    their translation on the next."""
-    lines = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC).splitlines()
-    pinyin_gap = compile_module.GRAMMAR_PINYIN_GAP
-    entry_gap = compile_module.GRAMMAR_ENTRY_GAP
-
-    head = next(line for line in lines if line.startswith(r"\HanziPinyin{好}"))
-    assert head.endswith(rf" \\*[{pinyin_gap}]")
-    last_line = rf"\GrammarTranslation{{ellipsis}} {compile_module.ENTRY_BREAK}\\[{entry_gap}]"
-    assert last_line in lines
-    assert lines[lines.index("```{=latex}") + 1] == r"\noindent\interlinepenalty=10000%"
-
-
-def test_render_markdown_grammar_category_block_ends_paragraph_with_entry_gap():
-    """Each entries block's last entry ends the paragraph with the entry gap
-    as a plain \\vspace, not a trailing \\\\[...] — that would add an empty
-    line, making the gap before what follows larger than between two
-    entries (M6, third manual pass)."""
-    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
-    gap = compile_module.GRAMMAR_ENTRY_GAP
-
-    entry_blocks = [b for b in markdown.split("```{=latex}")[1:] if r"\HanziPinyin" in b]
-    assert len(entry_blocks) == 2
-    for block in entry_blocks:
-        last_line = block.split("```")[0].rstrip().splitlines()[-1]
-        assert last_line.endswith(rf"\par\interlinepenalty=0\vspace{{{gap}}}")
-
-
-def test_render_markdown_grammar_category_each_entries_block_is_noindent():
-    """A grammar entries block, like an explanation, is one raw LaTeX
-    paragraph — unlike
-    `_render_table`'s `longtable`, it's subject to \\parindent, so each
-    block starts with an explicit \\noindent rather than relying on
-    whatever heading (if any) precedes it."""
-    markdown = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC)
-
-    for block in markdown.split("```{=latex}")[1:]:
-        assert block.lstrip().startswith(r"\noindent")
+    assert rf"\GrammarStructure{{{head}}}" in lines
+    assert not any("GrammarExample" in line for line in lines)
 
 
 def test_render_markdown_grammar_category_no_reading_entry_has_three_empty_pairs():
@@ -1160,13 +1119,11 @@ def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():
 
     markdown = render_markdown(deck, kind=ALPHABETICAL)
 
-    gap, entry_gap = compile_module.GRAMMAR_PINYIN_GAP, compile_module.GRAMMAR_ENTRY_GAP
     assert (
-        "\\noindent\\interlinepenalty=10000%\n"
-        f"\\GrammarWord{{weil}} \\\\*[{gap}]\n"
-        f"\\GrammarTranslation{{because}} {compile_module.ENTRY_BREAK}\\\\[{entry_gap}]\n"
-        f"\\GrammarWord{{obwohl}} \\\\*[{gap}]\n"
-        f"\\GrammarTranslation{{although}}\\par\\interlinepenalty=0\\vspace{{{entry_gap}}}\n"
+        "```{=latex}\n"
+        "\\GrammarExample{weil}{because}\n"
+        "\\GrammarExample{obwohl}{although}\n"
+        "```\n"
     ) in markdown
     assert "HanziPinyin" not in markdown
 
@@ -1180,7 +1137,7 @@ def test_alphabetical_word_is_latex_escaped_like_hanzi():
     table = render_markdown(deck, kind=ALPHABETICAL)
     assert r"{\Large R\&D\_50\%} & a \& b \\" in table
     grammar = render_markdown(_grammar_deck(deck), kind=ALPHABETICAL)
-    assert r"\GrammarWord{R\&D\_50\%}" in grammar
+    assert r"\GrammarExample{R\&D\_50\%}{x}" in grammar
 
 
 def test_alphabetical_render_carries_no_unsupported_pinyin():
@@ -1226,7 +1183,7 @@ def test_the_template_loads_xecjk_only_when_a_cjk_font_is_given():
     assert r"\usepackage{xeCJK}" in guarded
     assert r"\setCJKmainfont{$cjkfont$}" in guarded
     assert template.count("xeCJK}") == 1  # nowhere outside the conditional
-    assert r"\newcommand{\GrammarWord}" in template
+    assert r"\newcommand{\GrammarExample}" in template[end:]
 
 
 @pytest.mark.integration
@@ -1718,7 +1675,7 @@ def test_a_grammar_word_is_curled_whole_before_it_is_split_into_units():
 def test_an_alphabetical_grammar_word_is_curled_whole():
     deck = Deck(title="G", uncategorized=[Entry(word='a "b" c', reading="", translation="x")])
     markdown = render_markdown(_grammar_deck(deck), kind=ALPHABETICAL)
-    assert r"\GrammarWord{a “b” c}" in markdown
+    assert r"\GrammarExample{a “b” c}{x}" in markdown
 
 
 def test_curling_leaves_latex_escaping_beside_it_alone():
@@ -1798,6 +1755,15 @@ def test_a_chinese_heading_keeps_the_space_after_a_dash(tmp_path, dash):
     tokens = _pdf_tokens(pdf)
     assert tokens[tokens.index("a") + 1] in {"–", "—"}
     assert tokens[tokens.index("a") + 2] == "b"
+
+
+@pytest.mark.integration
+def test_a_structures_ellipsis_is_printed(tmp_path):
+    """Neither font has ⋯, which printed as nothing."""
+    notebook_file = _compile_text(
+        tmp_path, CHARACTER_PHONETIC, "# G\n\n## Use [grammar]\n\nA+離+⋯⋯\tA+li2+⋯⋯\t\n", name="G"
+    )
+    assert _pdf_text(notebook_file).count("·") == 6
 
 
 @pytest.mark.integration

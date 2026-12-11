@@ -26,7 +26,7 @@ Create a file or directory in "Inspect tree". Add vocabulary in "Enter vocabular
 A file is split into categories, and each category is either vocabulary or grammar. You choose the type when you create the category in "Enter vocabulary".
 
 - **Vocabulary** categories print as a table: word, reading, translation.
-- **Grammar** categories hold explanations and entries, in the order you add them. An explanation prints as a paragraph; an entry prints with the reading under each character and the translation, in smaller type, below. They take no notes.
+- **Grammar** categories hold explanations and entries, in the order you add them. An explanation prints as a paragraph, with the pinyin of its characters after them in parentheses; an entry prints indented, with the reading under each character and the translation, in smaller type, below. They take no notes.
 
 One file can hold both. The PDF prints the vocabulary first and the grammar after it, with a horizontal line between them.
 
@@ -43,9 +43,11 @@ The explanation box has vim's two basic modes. You start in insert mode; Esc goe
 
 In a grammar category the pinyin field copies what you write and only turns the characters into pinyin: 從 + A + 到 gives `cong2 + A + dao4`. When you edit it, letters, spaces and symbols are kept as you type them; the only check is that there is one syllable per character. The PDF prints the pinyin under its characters and nothing under the rest.
 
+In an explanation you don't write any pinyin: "Se usa 要 para..." prints as "Se usa 要 (yào) para...". If the app picks the wrong reading for a character, write the right one after it, as in `行 (hang2)`, and that one is printed.
+
 ### Structures
 
-To show a pattern rather than an example, such as 從 + lugar A + 到 + lugar B, click **Structure** above the word. The translation field goes away, and Tab takes you to the pinyin. The switch turns itself off after Create.
+To show a pattern rather than an example, such as 從 + lugar A + 到 + lugar B, click **Structure** above the word. The translation field goes away, and Tab takes you to the pinyin. The PDF prints it centered, at the size of the explanations. The switch turns itself off after Create.
 
 In the markdown, a grammar category is marked with `[grammar]` at the end of its heading (the marker doesn't appear in the PDF). Inside it, a line of plain text is an explanation, and a row with tabs is an entry. A structure's row ends in a tab, where its translation would go; if your editor deletes it, the row is still read. A line the app can't read gets a warning and isn't printed, but it stays in the file where you wrote it:
 

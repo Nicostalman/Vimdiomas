@@ -14,6 +14,7 @@ from vimdiomas.pinyin import (
     is_syllable,
     normalise_grammar,
     grammar_syllables,
+    annotate_hanzi,
     display_grammar_reading,
     is_hanzi,
     normalise,
@@ -456,3 +457,23 @@ def test_is_syllable(syllable):
 @pytest.mark.parametrize("not_one", ["xyz3", "zhogn2", "lugar1"])
 def test_is_not_a_syllable(not_one):
     assert not is_syllable(not_one)
+
+
+@pytest.mark.parametrize(
+    "text, annotated",
+    [
+        ("Se usa 要 para pedir", "Se usa 要 (yào) para pedir"),
+        ("公園 y 離", "公園 (gōngyuán) y 離 (lí)"),
+        ("el 要, al final 嗎", "el 要 (yào), al final 嗎 (ma)"),
+        ("要para", "要 (yào) para"),
+        # Typed by hand: kept, so a wrong guess can be corrected.
+        ("行 (hang2) es fila", "行 (háng) es fila"),
+        ("行(háng) es fila", "行(háng) es fila"),
+        # A parenthesis that isn't its pinyin.
+        ("要 (querer) va antes", "要 (yào) (querer) va antes"),
+        ("要 (yao4jin3)", "要 (yào) (yao4jin3)"),
+        ("sin caracteres (nada)", "sin caracteres (nada)"),
+    ],
+)
+def test_annotate_hanzi(text, annotated):
+    assert annotate_hanzi(text) == annotated

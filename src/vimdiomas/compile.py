@@ -14,6 +14,7 @@ from vimdiomas.languages import LanguageKind
 from vimdiomas.models import Deck, Entry, Explanation, Warning
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
+    annotate_hanzi,
     display_reading,
     grammar_syllables,
     is_hanzi,
@@ -31,18 +32,6 @@ CACHE_PATH = Path.home() / ".cache" / "vimdiomas" / "compile_cache.json"
 # useful part — the `! ...` error and the line it points at —
 # is at the end; the whole log is hundreds of lines.
 STDERR_TAIL_LINES = 10
-
-# Extra space after a grammar entry's pinyin (before its translation) and
-# after its last line (before the next entry's hanzi), M6 — passed as \\[...]
-# line-break arguments, not standalone \vspace lines, whose trailing source
-# newline would leave a space indenting the next line — except after a block's
-# last entry, which ends the paragraph and so takes a plain \vspace.
-GRAMMAR_PINYIN_GAP = "0.4em"
-GRAMMAR_ENTRY_GAP = "1.8em"
-# Where a grammar block may break the page: after an entry's last line.
-ENTRY_BREAK = r"\vadjust{\penalty0}"
-# Space below a grammar explanation, before the entry or explanation after it.
-GRAMMAR_EXPLANATION_GAP = "1em"
 
 # The rule between a file's vocabulary and its grammar, drawn like the one
 # under the title (the template's `\hrule`, then the same 1.5em below it).
@@ -324,95 +313,58 @@ def _render_table(
     return lines
 
 
-def _render_grammar_table(
-    entries: list[Entry], kind: LanguageKind, unsupported: list[str] | None = None
-) -> list[str]:
-    """Render entries as stacked hanzi/pinyin/translation units: a run of
-    `\\HanziPinyin` calls, then the translation through
-    `\\GrammarTranslation` — a small gap after the pinyin, a large one after
-    the entry's last line. A kind with no reading has nothing to stack, so
-    its head line is the word alone, through `\\GrammarWord`; the gap after
-    it plays the pinyin's role.
+def _render_grammar_entry(
+    entry: Entry, kind: LanguageKind, unsupported: list[str] | None = None
+) -> str:
+    """One grammar entry: a run of `\\HanziPinyin` units, or the word alone
+    for a kind with no reading, through `\\GrammarExample` with its
+    translation.
 
-    An entry with no translation is a structure (`從 + lugar A + 到`): its
-    head line is all there is. A note, which only a file written by hand or
-    by an older version can have here, stays in the file and isn't printed.
-
-    Unlike `_render_table`'s `longtable` (immune to paragraph indentation),
-    this whole block is one LaTeX paragraph (line breaks via `\\\\`, no blank
-    lines between entries) — an ordinary raw paragraph gets `\\parindent` on
-    its first line, so `\\noindent` is explicit here rather than relying on
-    the heading that (usually, but not always — e.g. `deck.uncategorized`)
-    precedes it to suppress it."""
-    # No page break between the lines of the block (`\\interlinepenalty`),
-    # except where an entry ends: each entry's lines, a long sentence wrapped
-    # over several among them, stay on one page, and the hanzi never sit at
-    # the foot of a page with their translation on the next. The allowed break
-    # comes before the entry gap, which a page break then discards.
-    lines = ["```{=latex}", r"\noindent\interlinepenalty=10000%"]
-    for entry in map(_curl_entry, entries):
-        if kind.has_reading:
-            pairs = _pair_hanzi_pinyin(entry.word, entry.reading, unsupported=unsupported)
-            hanzi_line = "".join(
-                f"\\HanziPinyin{{{_escape(hanzi)}}}{{{_escape(syllable)}}}"
-                for hanzi, syllable in pairs
+    An entry with no translation is a structure (`從 + lugar A + 到`) and goes
+    through `\\GrammarStructure` instead. A note, which only a file written by
+    hand or by an older version can have here, stays in the file and isn't
+    printed."""
+    entry = _curl_entry(entry)
+    if kind.has_reading:
+        word = "".join(
+            f"\\HanziPinyin{{{_escape(hanzi)}}}{{{_escape(syllable)}}}"
+            for hanzi, syllable in _pair_hanzi_pinyin(
+                entry.word, entry.reading, unsupported=unsupported
             )
-        else:
-            hanzi_line = f"\\GrammarWord{{{_escape(entry.word)}}}"
-        last_line = hanzi_line
-        if entry.translation:
-            # `\\*` rather than `\\`: the gap a line break adds is glue right
-            # after the line, which would be a place to break the page of its own.
-            lines.append(f"{hanzi_line} \\\\*[{GRAMMAR_PINYIN_GAP}]")
-            last_line = f"\\GrammarTranslation{{{_escape(entry.translation)}}}"
-        lines.append(f"{last_line} {ENTRY_BREAK}\\\\[{GRAMMAR_ENTRY_GAP}]")
-    # A line break right before the paragraph ends would add an empty line on
-    # top of the gap, so the block's last entry ends the paragraph instead —
-    # the gap before a following heading then matches the gap between entries.
-    lines[-1] = (
-        f"{last_line}\\par\\interlinepenalty=0\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
-    )
-    lines.append("```")
-    return lines
+        )
+    else:
+        word = _escape(entry.word)
+    if not entry.translation:
+        return f"\\GrammarStructure{{{word}}}"
+    return f"\\GrammarExample{{{word}}}{{{_escape(entry.translation)}}}"
 
 
 def _render_grammar_items(
     items: list[Entry | Explanation], kind: LanguageKind, unsupported: list[str] | None
 ) -> list[str]:
-    """A grammar category's body, in order: each run of consecutive entries
-    as one `_render_grammar_table` block, each explanation as a paragraph of
-    body text of its own."""
-    lines: list[str] = []
-    run: list[Entry] = []
-
-    def flush() -> None:
-        if run:
-            lines.extend(_render_grammar_table(run, kind, unsupported))
-            lines.append("")
-            run.clear()
-
+    """A grammar category's body, one raw-LaTeX line per item, in order. How
+    each looks, and the space around it, is the template's."""
+    if not items:
+        return []
+    lines = ["```{=latex}"]
     for item in items:
         if isinstance(item, Explanation):
-            flush()
-            lines.extend(_render_explanation(item))
-            lines.append("")
+            lines.append(_render_explanation(item, kind, unsupported))
         else:
-            run.append(item)
-    flush()
+            lines.append(_render_grammar_entry(item, kind, unsupported))
+    lines.extend(["```", ""])
     return lines
 
 
-def _render_explanation(explanation: Explanation) -> list[str]:
-    """One explanation as a raw-LaTeX paragraph: body text, not indented, and
-    a gap below it before whatever follows (`GRAMMAR_EXPLANATION_GAP`). The
-    page never breaks right after it, so it is not left at the foot of a page
-    apart from the entry it introduces."""
-    text = _escape(_curl_quotes(explanation.text))
-    return [
-        "```{=latex}",
-        rf"\noindent {text}\par\nopagebreak\vspace{{{GRAMMAR_EXPLANATION_GAP}}}",
-        "```",
-    ]
+def _render_explanation(
+    explanation: Explanation, kind: LanguageKind, unsupported: list[str] | None = None
+) -> str:
+    """One explanation, as a paragraph of body text. In a language with a
+    reading, its hanzi are followed by their pinyin."""
+    text = _curl_quotes(explanation.text)
+    if kind.has_reading:
+        text = annotate_hanzi(text, unsupported=unsupported)
+    return f"\\GrammarExplanation{{{_escape(text)}}}"
 
 
 def render_markdown(
