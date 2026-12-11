@@ -3,8 +3,9 @@ from pathlib import Path
 import pytest
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
-from vimdiomas.models import Explanation
+from vimdiomas.models import Entry, Explanation
 from vimdiomas.parser import parse
+from vimdiomas.writer import write
 
 FIXTURES = Path(__file__).parent / "fixtures"
 
@@ -537,3 +538,37 @@ def test_the_checks_do_not_change_what_is_parsed():
     assert first.extra_fields == ["junk"]
     assert (second.word, second.reading, second.translation) == ("", "ni3", "you")
     assert deck.tags == ["fruit", "prose", "more"]
+
+
+@pytest.mark.parametrize(
+    "word, reading",
+    [
+        ("從+A+到+B+⋯⋯", "cong2+A+dao4+B+⋯⋯"),
+        ("從 + A + 到", "cong2 dao4"),
+        ("A + B", "A + B"),
+    ],
+)
+def test_a_structure_is_read_without_its_final_tab(word, reading):
+    """Editors that trim trailing whitespace take the tab away. The entry must
+    survive the app's next write, which puts the tab back."""
+    text = f"# G\n\n## Use [grammar]\n\n{word}\t{reading}\n"
+    deck, warnings = parse(text, "G", kind=CHARACTER_PHONETIC)
+    assert warnings == []
+    assert deck.categories[0].entries == [Entry(word, reading, "")]
+    assert f"{word}\t{reading}\t\n" in write(deck, kind=CHARACTER_PHONETIC)
+
+
+@pytest.mark.parametrize(
+    "heading, row",
+    [
+        ("## Use [grammar]", "從+A+到\tfrom A to"),  # the reading is what's missing
+        ("## Use [grammar]", "從+A+到\tcong2"),
+        ("## Use [grammar]", "從\txyz3"),
+        ("## Use [grammar]", "A + B\tsomething else"),
+        ("## Use", "從\tcong2"),
+    ],
+)
+def test_any_other_two_field_row_is_still_reported(heading, row):
+    deck, warnings = parse(f"# G\n\n{heading}\n\n{row}\n", "G", kind=CHARACTER_PHONETIC)
+    assert [w.message for w in warnings] == ["unrecognized line"]
+    assert deck.categories[0].entries == []
