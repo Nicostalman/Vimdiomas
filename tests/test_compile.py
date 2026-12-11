@@ -268,13 +268,40 @@ def test_render_markdown_grammar_category_emits_hanzipinyin_not_longtable():
     assert f"\\\\[{compile_module.GRAMMAR_ENTRY_GAP}]" in markdown
 
 
-def test_render_markdown_grammar_category_note_gets_its_own_line():
-    """The note sits on its own line below the translation, not beside it
-    (M6, second manual pass), and closes the entry with the large gap."""
-    lines = render_markdown(_conjunctions_deck(), kind=CHARACTER_PHONETIC).splitlines()
+@pytest.mark.parametrize("kind", [CHARACTER_PHONETIC, ALPHABETICAL])
+def test_a_note_in_a_grammar_category_is_not_printed(kind):
+    reading = "a1" if kind.has_reading else ""
+    entry = Entry("啊", reading, "ah", note="an old note")
+    deck = Deck(title="G", categories=[Category(name="Use", entries=[entry], grammar=True)])
+    markdown = render_markdown(deck, kind=kind)
+    assert r"\GrammarTranslation{ah}" in markdown
+    assert "an old note" not in markdown
 
-    translation = lines.index(r"ok then \\*")
-    assert lines[translation + 1].startswith(r"\textit{(test none)}")
+
+@pytest.mark.parametrize(
+    "kind, reading, head",
+    [
+        (
+            CHARACTER_PHONETIC,
+            "cong2 dao4",
+            r"\HanziPinyin{從}{cóng}\HanziPinyin{ }{}\HanziPinyin{+}{}\HanziPinyin{ }{}"
+            r"\HanziPinyin{lugar}{}\HanziPinyin{ }{}\HanziPinyin{A}{}\HanziPinyin{ }{}"
+            r"\HanziPinyin{+}{}\HanziPinyin{ }{}\HanziPinyin{到}{dào}",
+        ),
+        (ALPHABETICAL, "", r"\GrammarWord{從 + lugar A + 到}"),
+    ],
+)
+def test_a_structure_is_its_head_line_alone(kind, reading, head):
+    """No translation, so no line for one: the entry gap comes right after."""
+    structure = Entry("從 + lugar A + 到", reading, "")
+    deck = Deck(
+        title="G", categories=[Category(name="Use", entries=[structure, structure], grammar=True)]
+    )
+    lines = render_markdown(deck, kind=kind).splitlines()
+    gap = compile_module.GRAMMAR_ENTRY_GAP
+    assert rf"{head} {compile_module.ENTRY_BREAK}\\[{gap}]" in lines
+    assert rf"{head}\par\interlinepenalty=0\vspace{{{gap}}}" in lines
+    assert not any("GrammarTranslation" in line for line in lines)
 
 
 def test_render_markdown_grammar_entry_never_breaks_the_page_inside_itself():
@@ -288,8 +315,8 @@ def test_render_markdown_grammar_entry_never_breaks_the_page_inside_itself():
 
     head = next(line for line in lines if line.startswith(r"\HanziPinyin{好}"))
     assert head.endswith(rf" \\*[{pinyin_gap}]")
-    assert r"ok then \\*" in lines  # translation, then its note
-    assert rf"ellipsis {compile_module.ENTRY_BREAK}\\[{entry_gap}]" in lines
+    last_line = rf"\GrammarTranslation{{ellipsis}} {compile_module.ENTRY_BREAK}\\[{entry_gap}]"
+    assert last_line in lines
     assert lines[lines.index("```{=latex}") + 1] == r"\noindent\interlinepenalty=10000%"
 
 
@@ -402,10 +429,10 @@ def test_compile_all_grammar_conjunctions_shape_produces_pdf_with_content(tmp_pa
 
 @pytest.mark.integration
 def test_a_grammar_entry_is_never_split_across_pages(tmp_path):
-    """Entries of mixed length (some wrapping over several lines, some with a
-    note) and explanations of mixed length, over several pages: each page
-    holds every pinyin syllable and note of the entries whose translation it
-    holds, so no entry starts on one page and ends on the next."""
+    """Entries of mixed length (some wrapping over several lines) and
+    explanations of mixed length, over several pages: each page holds every
+    pinyin syllable and the last word of the entries whose translation it
+    starts, so no entry starts on one page and ends on the next."""
     pypdf = pytest.importorskip("pypdf")
     rows = []
     for index in range(60):
@@ -414,10 +441,8 @@ def test_a_grammar_entry_is_never_split_across_pages(tmp_path):
         units = 1 + index * 7 % 30
         rows.append(
             "字" * units + "\t" + "zi4" * units
-            + f"\tT{index:03d}k{units:02d} " + "palabra " * (index * 13 % 25)
+            + f"\tT{index:03d}k{units:02d} " + "palabra " * (index * 13 % 50) + f"N{index:03d}"
         )
-        if index % 3 == 0:
-            rows.append(f"    *N{index:03d}*")
     source = tmp_path / "G.md"
     source.write_text("# G\n\n## Many [grammar]\n\n" + "\n".join(rows) + "\n", encoding="utf-8")
     pdf = tmp_path / "G.pdf"
@@ -429,9 +454,7 @@ def test_a_grammar_entry_is_never_split_across_pages(tmp_path):
     for text in pages:
         translations = re.findall(r"T(\d{3})k(\d{2})", text)
         assert text.count("zì") == sum(int(units) for _, units in translations)
-        assert len(re.findall(r"N\d{3}", text)) == sum(
-            1 for index, _ in translations if int(index) % 3 == 0
-        )
+        assert re.findall(r"N(\d{3})", text) == [index for index, _ in translations]
 
 
 @pytest.mark.integration
@@ -944,8 +967,7 @@ def test_pair_hanzi_pinyin_leaves_latin_unpaired():
     assert _pair_hanzi_pinyin("T恤", guess("T恤")) == [("T", ""), ("恤", "xù")]
     assert _pair_hanzi_pinyin("T恤", "Txu4") == [("T", ""), ("恤", "xù")]
     assert _pair_hanzi_pinyin("3D打印", guess("3D打印")) == [
-        ("3", ""),
-        ("D", ""),
+        ("3D", ""),
         ("打", "dǎ"),
         ("印", "yìn"),
     ]
@@ -1122,7 +1144,7 @@ def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():
                 name="Nebensätze",
                 grammar=True,
                 entries=[
-                    Entry("weil", "", "because", note="verb last"),
+                    Entry("weil", "", "because"),
                     Entry("obwohl", "", "although"),
                 ],
             )
@@ -1135,10 +1157,9 @@ def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():
     assert (
         "\\noindent\\interlinepenalty=10000%\n"
         f"\\GrammarWord{{weil}} \\\\*[{gap}]\n"
-        "because \\\\*\n"
-        f"\\textit{{(verb last)}} {compile_module.ENTRY_BREAK}\\\\[{entry_gap}]\n"
+        f"\\GrammarTranslation{{because}} {compile_module.ENTRY_BREAK}\\\\[{entry_gap}]\n"
         f"\\GrammarWord{{obwohl}} \\\\*[{gap}]\n"
-        f"although\\par\\interlinepenalty=0\\vspace{{{entry_gap}}}\n"
+        f"\\GrammarTranslation{{although}}\\par\\interlinepenalty=0\\vspace{{{entry_gap}}}\n"
     ) in markdown
     assert "HanziPinyin" not in markdown
 
@@ -1671,7 +1692,7 @@ def test_an_entrys_straight_quotes_are_curled_in_every_field(kind, grammar):
         deck.uncategorized[0].reading = "a"
     markdown = render_markdown(_grammar_deck(deck) if grammar else deck, kind=kind)
     assert '"' not in markdown
-    assert r"\textit{(“b” c)}" in markdown
+    assert (r"\textit{(“b” c)}" in markdown) is not grammar  # grammar prints no notes
     # A vocabulary word is also measured: one more occurrence.
     assert markdown.count("a “b” c") == (1 if grammar and kind.has_reading else 2 if grammar else 3)
 

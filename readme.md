@@ -26,11 +26,22 @@ Create a file or directory in "Inspect tree". Add vocabulary in "Enter vocabular
 A file is split into categories, and each category is either vocabulary or grammar. You choose the type when you create the category in "Enter vocabulary".
 
 - **Vocabulary** categories print as a table: word, reading, translation.
-- **Grammar** categories hold explanations and entries, in the order you add them. An explanation prints as a paragraph; an entry prints with the reading over the word and the translation below it.
+- **Grammar** categories hold explanations and entries, in the order you add them. An explanation prints as a paragraph; an entry prints with the reading under each character and the translation, in smaller type, below. They take no notes.
 
 One file can hold both. The PDF prints the vocabulary first and the grammar after it, with a horizontal line between them.
 
 In "Enter vocabulary", a grammar category has an explanation box above the word, reading and translation fields. Create adds whatever you filled in to the end of the category: the explanation, the entry, or both, explanation first. A blank line in the box starts a new paragraph.
+
+The explanation box has vim's two basic modes. You start in insert mode; Esc goes to normal mode, and Esc again leaves the box. Normal mode has:
+
+- moving: `h j k l`, `w b e`, `0 ^ $`, `gg G`
+- inserting: `i a I A o O`
+- editing: `x X s r J`, and `d c y` with a movement, doubled (`dd`) or with `iw`/`aw`
+- `D C S Y`, `p P`, `u` and Ctrl+R, and counts (`3w`, `2dd`)
+
+### Structures
+
+To show a pattern rather than an example, such as 從 + lugar A + 到 + lugar B, click **Structure** above the word. The translation field goes away, and the pinyin is filled in for the characters alone (`cong2 dao4`), with Tab taking you to it. The switch turns itself off after Create.
 
 In the markdown, a grammar category is marked with `[grammar]` at the end of its heading (the marker doesn't appear in the PDF). Inside it, a line of plain text is an explanation, and a row with tabs is an entry:
 
@@ -43,7 +54,9 @@ In the markdown, a grammar category is marked with `[grammar]` at the end of its
 
 ## Expressing distance [grammar]
 
-To ask how far one place is from another, use A 离 B 远不远.
+To ask how far one place is from another:
+
+A 离 B 远不远	li2 yuan3bu4yuan3	
 
 你家离公园远不远？	ni3jia1li2gong1yuan2yuan3bu4yuan3？	Is your house far from the park?
 ```

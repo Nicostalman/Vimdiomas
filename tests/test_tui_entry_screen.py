@@ -7,7 +7,7 @@ from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC, LanguageKind
 from vimdiomas.parser import parse
 from vimdiomas.models import Entry, Explanation
 from vimdiomas.tui.screens.entry import EntryScreen, EntryTree, explanation_paragraphs
-from vimdiomas.tui.screens.panels import ExplanationField, Panel, SelectField
+from vimdiomas.tui.screens.panels import ClickToggle, ExplanationField, Panel, SelectField
 from textual import events
 from textual.app import App
 from textual.widgets import Button, Input
@@ -960,8 +960,9 @@ async def test_grammar_category_shows_the_explanation_field_above_the_block_of_3
         assert field.display is True
         assert field.disabled is False
         assert field.value == ""
-        for field_id in ("word", "reading", "translation", "note"):
+        for field_id in ("word", "reading", "translation"):
             assert screen.query_one(f"#{field_id}").display is True
+        assert screen.query_one("#note").display is False
         assert field.region.y < screen.query_one("#word").region.y
 
 
@@ -1019,13 +1020,12 @@ async def test_an_explanation_and_a_block_of_3_are_appended_in_that_order(gramma
         screen.query_one("#word").value = "但是"
         screen.query_one("#reading").value = "dan4shi4"
         screen.query_one("#translation").value = "but"
-        screen.query_one("#note").value = "formal"
         screen._create_entry()
         await pilot.pause()
 
         *_, explanation, entry = _g_items(grammar_tree)
         assert explanation == Explanation("Contrast.")
-        assert entry == Entry("但是", "dan4shi4", "but", note="formal")
+        assert entry == Entry("但是", "dan4shi4", "but")
         assert "Explanation and 但是 added successfully!" in [
             n.message for n in pilot.app._notifications
         ]
@@ -1033,7 +1033,7 @@ async def test_an_explanation_and_a_block_of_3_are_appended_in_that_order(gramma
             assert screen.query_one(f"#{field_id}").value == ""
 
     text = (grammar_tree / "Grammar" / "G.md").read_text(encoding="utf-8")
-    assert "和\the2\tand\n\nContrast.\n\n但是\tdan4shi4\tbut\n    *formal*\n" in text
+    assert "和\the2\tand\n\nContrast.\n\n但是\tdan4shi4\tbut\n" in text
 
 
 async def test_neither_an_explanation_nor_a_word_writes_nothing(grammar_tree):
@@ -1121,16 +1121,171 @@ async def test_enter_in_the_explanation_types_a_line_break_and_saves_nothing(gra
         assert path.read_bytes() == before
 
 
-async def test_escape_in_the_explanation_goes_out_to_the_panel(grammar_tree):
+async def _open_explanation(pilot):
+    await _select_conjunctions(pilot)
+    await pilot.press("enter")
+    await pilot.pause()
+    field = pilot.app.focused
+    assert field.id == "explanation"
+    return field
+
+
+async def test_escape_in_the_explanation_goes_to_normal_mode_then_out_to_the_panel(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
-        await _select_conjunctions(pilot)
-        await pilot.press("enter")
-        await pilot.pause()
+        field = await _open_explanation(pilot)
+        assert (field.in_normal_mode, field.border_subtitle) == (False, "INSERT")
+
+        await pilot.press("escape")
+        assert pilot.app.focused is field
+        assert (field.in_normal_mode, field.border_subtitle) == (True, "NORMAL")
+
+        # A half-typed command is dropped first.
+        await pilot.press("2", "d")
+        assert field.border_subtitle == "NORMAL 2d"
+        await pilot.press("escape")
+        assert pilot.app.focused is field
+        assert field.border_subtitle == "NORMAL"
+
         await pilot.press("escape")
         await pilot.pause()
-
         assert pilot.app.focused.id == "entry-form"
+        assert field.border_subtitle == ""
+
+        # Coming back is always to insert mode.
+        await pilot.press("enter")
+        await pilot.pause()
+        assert pilot.app.focused is field
+        assert field.in_normal_mode is False
+
+
+async def test_normal_mode_edits_the_explanation_and_types_nothing(grammar_tree):
+    """The wiring only: what each key does is `test_vim.py`'s."""
+    app = _HostApp(grammar_tree)
+    async with app.run_test() as pilot:
+        field = await _open_explanation(pilot)
+        await pilot.press(*"one two", "enter", *"three", "escape")
+        assert field.cursor_location == (1, 4)
+
+        # q, H and z mean nothing here: not Back, not a panel move, not text.
+        await pilot.press("q", "H", "z", "ctrl+w", "ctrl+k")
+        assert pilot.app.focused is field
+        assert field.text == "one two\nthree"
+
+        await pilot.press("k", "$")
+        assert field.cursor_location == (0, 6)
+        await pilot.press("right", "backspace")
+        assert field.cursor_location == (0, 5)
+        await pilot.press("home", "d", "w")
+        assert field.text == "two\nthree"
+        await pilot.press("delete")
+        assert field.text == "wo\nthree"
+
+        await pilot.press("u")
+        assert field.text == "two\nthree"
+        await pilot.press("u")
+        assert field.text == "one two\nthree"
+        await pilot.press("ctrl+r")
+        assert field.text == "two\nthree"
+
+        await pilot.press("A", "!", "enter", "x")
+        assert field.in_normal_mode is False
+        assert field.text == "two!\nx\nthree"
+
+        await pilot.press("escape", "tab")
+        await pilot.pause()
+        assert pilot.app.focused.id == "word"
+
+
+async def test_jk_move_through_a_wrapped_explanation_one_screen_line_at_a_time(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test() as pilot:
+        field = await _open_explanation(pilot)
+        field.value = "word " * 40
+        await pilot.press("escape", "g", "g")
+        assert field.wrapped_document.height > 2
+        rows = []
+        for key in ("j", "j", "k", "k", "k"):
+            await pilot.press(key)
+            rows.append(field.wrapped_document.location_to_offset(field.cursor_location).y)
+        assert rows == [1, 2, 1, 0, 0]
+        assert field.cursor_location == (0, 0)
+
+
+# -- grammar structures -------------------------------------------------------
+
+
+async def test_the_structure_toggle_is_only_on_a_grammar_category_and_starts_off(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        toggle = pilot.app.screen.query_one("#structure", ClickToggle)
+        _select(tree, _find_one(tree.root, "uncategorized", file_name="G.md"))
+        await pilot.pause()
+        assert toggle.display is False
+
+        await _select_conjunctions(pilot)
+        assert toggle.display is True
+        assert toggle.value is False
+
+
+async def test_neither_tab_nor_shift_tab_reaches_the_structure_toggle(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test(size=(120, 50)) as pilot:
+        await _open_explanation(pilot)
+        for key in ("tab", "shift+tab"):
+            seen = set()
+            for _ in range(8):
+                await pilot.press(key)
+                seen.add(pilot.app.focused.id)
+            assert "word" in seen
+            assert "structure" not in seen
+
+
+async def test_a_structure_is_saved_with_its_hanzi_pinyin_and_no_translation(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test(size=(120, 50)) as pilot:
+        await _open_explanation(pilot)
+        screen = pilot.app.screen
+        screen.query_one("#word").value = "從+A+到+..."
+        screen.query_one("#translation").value = "left over"
+        await pilot.pause()
+        assert screen.query_one("#reading").value == "cong2++dao4+..."
+
+        await pilot.click("#structure")
+        await pilot.pause()
+        assert screen.query_one("#reading").value == "cong2 dao4"
+        assert screen.query_one("#translation").display is False
+        assert pilot.app.focused.id == "word"
+
+        # The pinyin is the next stop, to be checked.
+        await pilot.press("tab")
+        assert pilot.app.focused.id == "reading"
+        await pilot.press("tab")
+        assert pilot.app.focused.id == "create-button"
+        await pilot.press("enter")
+        await pilot.pause()
+
+        assert _g_items(grammar_tree)[-1] == Entry("從+A+到+...", "cong2 dao4", "")
+        # Off again, for the examples.
+        assert screen.query_one("#structure", ClickToggle).value is False
+        assert screen.query_one("#translation").display is True
+
+
+async def test_toggling_structure_keeps_a_hand_edited_reading(grammar_tree):
+    app = _HostApp(grammar_tree)
+    async with app.run_test(size=(120, 50)) as pilot:
+        await _open_explanation(pilot)
+        screen = pilot.app.screen
+        screen.query_one("#word").value = "還是 + A"
+        await pilot.pause()
+        screen.query_one("#reading").value = "hái shì"
+        await pilot.click("#structure")
+        await pilot.pause()
+        assert screen.query_one("#reading").value == "hái shì"
+        screen._create_entry()
+        await pilot.pause()
+        assert _g_items(grammar_tree)[-1] == Entry("還是 + A", "hai2 shi4", "")
 
 
 @pytest.mark.parametrize(

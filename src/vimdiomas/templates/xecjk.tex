@@ -76,6 +76,14 @@ $endif$
   \parbox[t]{\linewidth}{\raggedright\Large #1\par}%
 }
 
+% A grammar entry's translation: a step above the pinyin (\scriptsize) and
+% below the explanations (body size), so the prose stands out from the
+% examples. A parbox for \GrammarWord's reason; the strut gives a one-line and
+% a wrapped translation the same depth, and so the same gap below.
+\newcommand{\GrammarTranslation}[1]{%
+  \parbox[t]{\linewidth}{\raggedright\footnotesize #1\strut\par}%
+}
+
 % Vocabulary tables: the last column (translation and note)
 % wraps inside its own column, so it needs a width, which is whatever the
 % other columns leave. They are measured here, with the real fonts: each

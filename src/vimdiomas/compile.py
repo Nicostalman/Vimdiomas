@@ -171,17 +171,24 @@ def _yaml_title(title: str) -> str:
     return '"' + text.replace("\\", "\\\\").replace('"', '\\"') + '"'
 
 
+# One stacked unit of a grammar word: a word or number in Latin letters (with
+# any combining marks), or a single character of anything else.
+_UNIT_RE = re.compile(r"(?:[0-9A-Za-z\u00c0-\u024f][\u0300-\u036f]*)+|.", re.DOTALL)
+
+
 def _pair_hanzi_pinyin(
     hanzi: str, pinyin: str, *, unsupported: list[str] | None = None
 ) -> list[tuple[str, str]]:
     """Pair each character of `hanzi` with its pinyin syllable, in order: a
     non-hanzi character (or one reached after the syllables run out) pairs
-    with `""` — the rule behind `...` getting no pinyin underneath."""
+    with `""` — the rule behind `...` getting no pinyin underneath. Letters
+    and digits in a row are one unit, so a line never breaks inside the
+    `lugar` of a structure and it is spaced as a word."""
     syllables = iter(to_tone_mark_syllables(pinyin, unsupported=unsupported))
     pairs = []
-    for ch in hanzi:
-        syllable = next(syllables, "") if is_hanzi(ch) else ""
-        pairs.append((ch, syllable))
+    for unit in _UNIT_RE.findall(hanzi):
+        syllable = next(syllables, "") if is_hanzi(unit[0]) else ""
+        pairs.append((unit, syllable))
     return pairs
 
 
@@ -313,12 +320,16 @@ def _render_table(
 def _render_grammar_table(
     entries: list[Entry], kind: LanguageKind, unsupported: list[str] | None = None
 ) -> list[str]:
-    """Render entries as stacked hanzi/pinyin/translation(/note) units:
-    a run of `\\HanziPinyin` calls, then the translation, then the note on
-    its own line if any — a small gap after the pinyin, a large one after
+    """Render entries as stacked hanzi/pinyin/translation units: a run of
+    `\\HanziPinyin` calls, then the translation through
+    `\\GrammarTranslation` — a small gap after the pinyin, a large one after
     the entry's last line. A kind with no reading has nothing to stack, so
     its head line is the word alone, through `\\GrammarWord`; the gap after
     it plays the pinyin's role.
+
+    An entry with no translation is a structure (`從 + lugar A + 到`): its
+    head line is all there is. A note, which only a file written by hand or
+    by an older version can have here, stays in the file and isn't printed.
 
     Unlike `_render_table`'s `longtable` (immune to paragraph indentation),
     this whole block is one LaTeX paragraph (line breaks via `\\\\`, no blank
@@ -341,19 +352,18 @@ def _render_grammar_table(
             )
         else:
             hanzi_line = f"\\GrammarWord{{{_escape(entry.word)}}}"
-        entry_lines = [_escape(entry.translation)]
-        if entry.note:
-            entry_lines.append(f"\\textit{{({_escape(entry.note)})}}")
-        # `\\*` rather than `\\`: the gap a line break adds is glue right
-        # after the line, which would be a place to break the page of its own.
-        lines.append(f"{hanzi_line} \\\\*[{GRAMMAR_PINYIN_GAP}]")
-        lines.extend(f"{line} \\\\*" for line in entry_lines[:-1])
-        lines.append(f"{entry_lines[-1]} {ENTRY_BREAK}\\\\[{GRAMMAR_ENTRY_GAP}]")
+        last_line = hanzi_line
+        if entry.translation:
+            # `\\*` rather than `\\`: the gap a line break adds is glue right
+            # after the line, which would be a place to break the page of its own.
+            lines.append(f"{hanzi_line} \\\\*[{GRAMMAR_PINYIN_GAP}]")
+            last_line = f"\\GrammarTranslation{{{_escape(entry.translation)}}}"
+        lines.append(f"{last_line} {ENTRY_BREAK}\\\\[{GRAMMAR_ENTRY_GAP}]")
     # A line break right before the paragraph ends would add an empty line on
     # top of the gap, so the block's last entry ends the paragraph instead —
     # the gap before a following heading then matches the gap between entries.
     lines[-1] = (
-        f"{entry_lines[-1]}\\par\\interlinepenalty=0\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
+        f"{last_line}\\par\\interlinepenalty=0\\vspace{{{GRAMMAR_ENTRY_GAP}}}"
     )
     lines.append("```")
     return lines

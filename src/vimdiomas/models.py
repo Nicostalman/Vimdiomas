@@ -29,7 +29,8 @@ class Category:
     and renders as a table. A grammar category (`grammar=True`, written
     `## Name [grammar]`) holds entries and explanations, in the order they
     were added, and renders each entry as a stacked word/reading/translation
-    unit with the explanations as paragraphs between them."""
+    unit with the explanations as paragraphs between them. An entry with no
+    translation there is a structure, a pattern such as `從 + A + 到`."""
 
     name: str
     entries: list[Entry | Explanation] = field(default_factory=list)

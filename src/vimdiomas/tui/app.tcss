@@ -156,6 +156,34 @@ VimTree {
     width: 100%;
     height: 8;
     margin-bottom: 1;
+    border-subtitle-color: $text-muted;
+    border-subtitle-background: transparent;
+}
+
+#entry-form ExplanationField.normal-mode:focus {
+    border: tall $warning;
+    border-subtitle-color: $warning;
+    border-subtitle-style: bold;
+}
+
+/* Worked with the mouse: dim while off, accent while on. */
+ClickToggle {
+    width: auto;
+    height: 1;
+    padding: 0 1;
+    margin-bottom: 1;
+    color: $text-muted;
+    background: $surface;
+    pointer: pointer;
+}
+
+ClickToggle:hover {
+    background: $primary-muted;
+}
+
+ClickToggle.on {
+    color: $accent;
+    text-style: bold;
 }
 
 TextField {
