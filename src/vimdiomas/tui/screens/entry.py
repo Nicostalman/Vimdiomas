@@ -12,6 +12,7 @@ from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.events import Blur, Focus
 from textual.message import Message
+from textual.widget import Widget
 from textual.widgets import Button, Input, Static, Tree
 from textual.widgets._tree import TreeNode
 
@@ -47,6 +48,7 @@ from vimdiomas.tui.screens.base import (
 )
 from vimdiomas.tui.screens.panels import (
     Backpanel,
+    ClickToggle,
     ExplanationField,
     Panel,
     PanelScreen,
@@ -83,7 +85,8 @@ FIELD_ORDER = [
 
 # The reading (pinyin, for Chinese) is auto-filled from the word and only
 # reached with the mouse: it never takes part in tab navigation
-# between fields.
+# between fields. The exception is a grammar structure, whose reading is the
+# one thing left to check after the word (`EntryScreen._visible_field_ids`).
 TAB_SKIP_IDS = {"reading"}
 
 FOOTER_HINT = (
@@ -458,6 +461,7 @@ class EntryScreen(PanelScreen):
                         "Type", CATEGORY_TYPES, value=DEFAULT_CATEGORY_TYPE, id="category-type"
                     )
                     yield ExplanationField(placeholder="Explanation", id="explanation")
+                    yield ClickToggle("Structure", id="structure")
                     kind = self.config.kind
                     yield WordInput(placeholder=kind.word_label, id="word")
                     if kind.has_reading:
@@ -466,6 +470,11 @@ class EntryScreen(PanelScreen):
                     yield TextField(placeholder="Note", id="note")
                     yield Button("Create", id="create-button")
                     yield FooterHint(FOOTER_HINT, id="footer-hint")
+
+    @property
+    def focus_chain(self) -> list[Widget]:
+        """The structure toggle is for the mouse: shift+tab skips it too."""
+        return [w for w in super().focus_chain if not isinstance(w, ClickToggle)]
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -640,14 +649,21 @@ class EntryScreen(PanelScreen):
         for reading in self.query("#reading"):
             reading.display = not is_new_category
             reading.disabled = not is_valid
-        for field_id in ("word", "translation", "note"):
+        # A grammar category takes no notes, and a structure no translation.
+        hidden = {
+            "word": is_new_category,
+            "translation": is_new_category or self._is_structure(),
+            "note": is_new_category or is_grammar_category,
+        }
+        for field_id, is_hidden in hidden.items():
             field = self.query_one(f"#{field_id}", Input)
-            field.display = not is_new_category
+            field.display = not is_hidden
             field.disabled = not is_valid
 
         explanation_field = self.query_one("#explanation", ExplanationField)
         explanation_field.display = is_grammar_category
         explanation_field.disabled = not is_grammar_category
+        self.query_one("#structure", ClickToggle).display = is_grammar_category
 
         self.query_one("#create-button", Button).disabled = not is_valid
 
@@ -673,12 +689,13 @@ class EntryScreen(PanelScreen):
     # -- form fields ----------------------------------------------------
 
     def _visible_field_ids(self) -> list[str]:
+        skipped = set() if self._is_structure() else TAB_SKIP_IDS
         return [
             field_id
             for field_id in FIELD_ORDER
-            if field_id not in TAB_SKIP_IDS
-            and self.query_one(f"#{field_id}").display
-            and not self.query_one(f"#{field_id}").disabled
+            if field_id not in skipped
+            for field in self.query(f"#{field_id}")
+            if field.display and not field.disabled
         ]
 
     def _focus_first_field(self) -> None:
@@ -713,6 +730,19 @@ class EntryScreen(PanelScreen):
             for field in self.query(f"#{field_id}"):
                 field.value = DEFAULT_CATEGORY_TYPE if field_id == "category-type" else ""
         self._last_guess = ""
+        # Off again: a structure is usually followed by its examples.
+        self.query_one("#structure", ClickToggle).value = False
+
+    def _is_structure(self) -> bool:
+        return self.query_one("#structure", ClickToggle).value
+
+    @on(ClickToggle.Changed, "#structure")
+    def _on_structure_toggled(self) -> None:
+        """The word is read again the other way, unless the reading is the
+        user's own, and is where the focus goes: it is what comes next."""
+        self._apply_target_state(self._active_target)
+        self._update_reading()
+        self.query_one("#word", Input).focus()
 
     @on(Input.Changed, "#word")
     def _on_word_changed(self, event: Input.Changed) -> None:
@@ -720,7 +750,13 @@ class EntryScreen(PanelScreen):
         # control characters out of its own value, so
         # reading the widget makes this handler independent of which `Changed`
         # arrives first rather than able to guess a reading off a raw paste.
-        guess_reading = self.config.kind.guess_reading
+        self._update_reading()
+
+    def _update_reading(self) -> None:
+        """Guess the word's reading, and show it unless it was edited by
+        hand."""
+        kind = self.config.kind
+        guess_reading = kind.guess_structure if self._is_structure() else kind.guess_reading
         if guess_reading is None:
             return
         word = self.query_one("#word", Input).value
@@ -820,7 +856,8 @@ class EntryScreen(PanelScreen):
         taken to belong together, so whatever the form holds is appended to
         the end of the category: the explanation, the entry, or both, the
         explanation first. With neither, nothing happens; an entry, as on any
-        target, needs its word."""
+        target, needs its word. A structure is an entry with no
+        translation."""
         explanation_field = self.query_one("#explanation", ExplanationField)
         paragraphs = explanation_paragraphs(explanation_field.value)
         for paragraph in paragraphs:
@@ -831,8 +868,7 @@ class EntryScreen(PanelScreen):
                 return
 
         word = self.query_one("#word", Input).value
-        translation = self.query_one("#translation", Input).value
-        note = self.query_one("#note", Input).value or None
+        translation = "" if self._is_structure() else self.query_one("#translation", Input).value
 
         if not paragraphs and not word:
             return
@@ -842,7 +878,7 @@ class EntryScreen(PanelScreen):
             reading = self._reading_to_store(word)
             if reading is None:
                 return
-            entry = Entry(word=word, reading=reading, translation=translation, note=note)
+            entry = Entry(word=word, reading=reading, translation=translation)
 
         path = target.file_path
         deck = self._read_deck(target)
@@ -857,6 +893,7 @@ class EntryScreen(PanelScreen):
         self._dirty_files.add(path)
 
         self._clear_form()
+        self._apply_target_state(target)
         if entry is None:
             message = "Explanation added successfully!"
         elif paragraphs:

@@ -10,6 +10,7 @@ from vimdiomas.pinyin import (
     display_reading,
     from_tone_marks,
     guess,
+    guess_structure,
     is_hanzi,
     normalise,
     syllable_count,
@@ -368,3 +369,17 @@ def test_normalise_round_trips_a_stored_reading(reading):
 )
 def test_syllable_count(numbered, count):
     assert syllable_count(numbered) == count
+
+
+@pytest.mark.parametrize(
+    "structure, reading",
+    [
+        ("從 + lugar A + 到 + lugar B + ...", "cong2 dao4"),
+        ("從++到++...", "cong2 dao4"),
+        ("因為…，所以…", "yin1wei4 suo3yi3"),
+        ("A + B", ""),
+        ("", ""),
+    ],
+)
+def test_guess_structure_reads_the_hanzi_alone(structure, reading):
+    assert guess_structure(structure) == reading

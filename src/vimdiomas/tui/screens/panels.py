@@ -4,13 +4,16 @@ from textual.actions import SkipAction
 from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Container, Vertical
-from textual.events import Blur, DescendantFocus
+from textual.events import Blur, DescendantFocus, Focus, Key
+from textual.message import Message
 from textual.screen import Screen
 from textual.widget import Widget
 from textual.widgets import Input, OptionList, Static, TextArea
 from textual.widgets.option_list import Option, OptionDoesNotExist
+from textual.widgets.text_area import Selection
 
 from vimdiomas.tui.screens.base import MenuLegend, VimOptionList, literal
+from vimdiomas.tui.vim import SPECIAL_KEYS, NormalMode, Step
 
 Direction = Literal["left", "right", "up", "down"]
 
@@ -88,25 +91,54 @@ class ExplanationField(TextArea):
     """A multi-line text box, soft-wrapped so a long paragraph stays in view
     while it is written: Entry's explanation field on a grammar category.
 
-    `enter` inserts a line break, as in any text box. `tab` is not taken
-    (`tab_behavior="focus"`), so it reaches the screen's own field cycling,
-    and `escape` bubbles to the `Panel`, as from a `TextField`. The
-    shift-arrows do nothing, overriding `TextArea`'s selection, for the reason
-    `TextField` gives. `value` stands for the text, so a screen clears and
-    reads it like any other field.
+    It has vim's two basic modes. It is in insert mode whenever it gains
+    focus, where it is an ordinary text box: `enter` inserts a line break.
+    `escape` goes to normal mode (the keys are `vim.NormalMode`'s), and from
+    there it bubbles to the `Panel`, as from a `TextField`; with a command
+    half typed it only drops that. While it has focus, the bottom border says
+    which mode it is in.
+
+    `tab` is not taken in either mode (`tab_behavior="focus"`), so it reaches
+    the screen's own field cycling. The shift-arrows do nothing, overriding
+    `TextArea`'s selection, for the reason `TextField` gives. `value` stands
+    for the text, so a screen clears and reads it like any other field.
     """
 
     BINDINGS = [
+        Binding("escape", "normal_mode", "Normal mode", show=False),
         Binding("shift+left", "nothing", "Nothing", show=False),
         Binding("shift+right", "nothing", "Nothing", show=False),
         Binding("shift+up", "nothing", "Nothing", show=False),
         Binding("shift+down", "nothing", "Nothing", show=False),
     ]
 
+    # `TextArea`'s own key bindings that normal mode turns off. The key then
+    # arrives at `_on_key`, where it means what it means in vim, or nothing.
+    _INSERT_ONLY_ACTIONS = {
+        "cursor_left",
+        "cursor_right",
+        "cursor_up",
+        "cursor_down",
+        "cursor_line_start",
+        "cursor_line_end",
+        "delete_left",
+        "delete_right",
+        "delete_word_left",
+        "delete_word_right",
+        "delete_to_start_of_line",
+        "delete_to_end_of_line_or_delete_line",
+        "delete_line",
+        "cut",
+    }
+
+    # Read while `TextArea.__init__` runs, so it has to exist before it.
+    _in_normal_mode = False
+
     def __init__(self, placeholder: str = "", **kwargs) -> None:
         super().__init__(
             soft_wrap=True, tab_behavior="focus", placeholder=placeholder, **kwargs
         )
+        self._vim = NormalMode()
 
     def action_nothing(self) -> None:
         pass
@@ -118,6 +150,160 @@ class ExplanationField(TextArea):
     @value.setter
     def value(self, new_value: str) -> None:
         self.text = new_value
+
+    # -- modes --------------------------------------------------------------
+
+    @property
+    def in_normal_mode(self) -> bool:
+        return self._in_normal_mode
+
+    def _set_mode(self, normal: bool) -> None:
+        self._vim.reset()
+        self._in_normal_mode = normal
+        self.set_class(normal, "normal-mode")
+        self._show_mode()
+
+    def _show_mode(self) -> None:
+        if not self._in_normal_mode:
+            self.border_subtitle = "INSERT"
+        elif self._vim.pending:
+            self.border_subtitle = f"NORMAL {self._vim.pending}"
+        else:
+            self.border_subtitle = "NORMAL"
+
+    def _on_focus(self, event: Focus) -> None:
+        # The terminal window regaining focus is not the user coming back to
+        # the field (see `WordInput`): the mode stays.
+        if event.from_app_focus:
+            self._show_mode()
+        else:
+            self._set_mode(normal=False)
+
+    def _on_blur(self, event: Blur) -> None:
+        self._vim.reset()
+        self.border_subtitle = ""
+
+    def action_normal_mode(self) -> None:
+        if not self._in_normal_mode:
+            row, column = self.cursor_location
+            self._set_mode(normal=True)
+            self.move_cursor((row, max(0, column - 1)))
+        elif self._vim.pending:
+            self._vim.reset()
+            self._show_mode()
+        else:
+            raise SkipAction()
+
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        if self._in_normal_mode and action in self._INSERT_ONLY_ACTIONS:
+            return False
+        return super().check_action(action, parameters)
+
+    def _validate_selection(self, selection: Selection) -> Selection:
+        """In normal mode the cursor stays on a character, however it got
+        there: a click past the end of a line and an undo included."""
+        selection = super()._validate_selection(selection)
+        if not self._in_normal_mode or not selection.is_empty:
+            return selection
+        row, column = selection.end
+        return Selection.cursor((row, min(column, max(0, len(self.document[row]) - 1))))
+
+    async def _on_key(self, event: Key) -> None:
+        # In insert mode the key goes on to `TextArea`'s own handler.
+        if not self._in_normal_mode:
+            return
+        if event.is_printable and event.character:
+            key = event.character
+        elif event.key in SPECIAL_KEYS:
+            key = event.key
+        else:
+            return
+        event.stop()
+        event.prevent_default()
+        self._restart_blink()
+        cursor = self.document.get_index_from_location(self.cursor_location)
+        self._carry_out(self._vim.press(key, self.text, cursor))
+
+    def _carry_out(self, step: Step) -> None:
+        if step.command in ("up", "down"):
+            self._move_rows(step.count if step.command == "down" else -step.count)
+        elif step.command is not None:
+            for _ in range(step.count):
+                self.undo() if step.command == "undo" else self.redo()
+            self.move_cursor(self.selection.end)
+        else:
+            if step.insert:
+                # First, so the cursor can go past the end of the line.
+                self._set_mode(normal=False)
+            if step.edit is not None:
+                start, end, replacement = step.edit
+                locate = self.document.get_location_from_index
+                # One command is one undo.
+                self.history.checkpoint()
+                self.replace(
+                    replacement, locate(start), locate(end), maintain_selection_offset=False
+                )
+            target = self.document.get_location_from_index(step.cursor)
+            if target != self.cursor_location or not self.selection.is_empty:
+                self.move_cursor(target)
+        self._show_mode()
+
+    def _move_rows(self, rows: int) -> None:
+        """Down `rows` lines as they are on screen, or up if negative: a
+        paragraph wrapped over several is moved through one at a time."""
+        navigator, wrapped = self.navigator, self.wrapped_document
+        for _ in range(abs(rows)):
+            here = self.cursor_location
+            there = (
+                navigator.get_location_below(here) if rows > 0 else navigator.get_location_above(here)
+            )
+            if wrapped.location_to_offset(there).y == wrapped.location_to_offset(here).y:
+                # Already on the last or first line.
+                break
+            self.move_cursor(there, record_width=False)
+
+
+class ClickToggle(Static):
+    """An on/off switch worked with the mouse only. `tab` never lands on it
+    and a click on it leaves the focus where it was: it is a setting beside
+    the fields, not one of them."""
+
+    can_focus = True  # so a click isn't taken as one on the panel behind it
+    FOCUS_ON_CLICK = False
+
+    class Changed(Message):
+        def __init__(self, toggle: "ClickToggle", value: bool) -> None:
+            super().__init__()
+            self.toggle = toggle
+            self.value = value
+
+        @property
+        def control(self) -> "ClickToggle":
+            return self.toggle
+
+    def __init__(self, label: str, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.label = label
+        self._value = False
+        self._render_label()
+
+    @property
+    def value(self) -> bool:
+        return self._value
+
+    @value.setter
+    def value(self, new_value: bool) -> None:
+        """Set without announcing it, as a screen does to put it back."""
+        self._value = new_value
+        self.set_class(new_value, "on")
+        self._render_label()
+
+    def _render_label(self) -> None:
+        self.update(literal(f"{'●' if self._value else '○'} {self.label}"))
+
+    def on_click(self) -> None:
+        self.value = not self._value
+        self.post_message(self.Changed(self, self._value))
 
 
 class _SelectList(VimOptionList):

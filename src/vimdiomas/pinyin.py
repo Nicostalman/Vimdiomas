@@ -271,6 +271,12 @@ def syllable_count(numbered: str) -> int:
     return len(_SYLLABLE_RE.findall(numbered))
 
 
+def _guess_run(run: str) -> str:
+    """The numbered pinyin of a run of consecutive hanzi, read as a whole."""
+    groups = _pypinyin(run, style=Style.TONE3, neutral_tone_with_five=True)
+    return "".join(group[0] for group in groups)
+
+
 def guess(hanzi: str) -> str:
     """Hanzi to numbered pinyin via pypinyin, e.g. guess("牛肉") -> "niu2rou4".
 
@@ -283,10 +289,17 @@ def guess(hanzi: str) -> str:
     position = 0
     for run in _HANZI_RUN_RE.finditer(hanzi):
         out.extend(filter(_is_punctuation, hanzi[position : run.start()]))
-        out.extend(
-            group[0]
-            for group in _pypinyin(run.group(), style=Style.TONE3, neutral_tone_with_five=True)
-        )
+        out.append(_guess_run(run.group()))
         position = run.end()
     out.extend(filter(_is_punctuation, hanzi[position:]))
     return "".join(out)
+
+
+def guess_structure(structure: str) -> str:
+    """The reading of a grammar structure, a pattern with hanzi between
+    placeholders: guess_structure("從 + lugar A + 到") is "cong2 dao4".
+
+    As in `guess`, only hanzi contribute syllables, but nothing else is kept:
+    the `+` and the placeholders would only get in the way of editing it. A
+    space separates one run of hanzi from the next."""
+    return " ".join(_guess_run(run.group()) for run in _HANZI_RUN_RE.finditer(structure))
