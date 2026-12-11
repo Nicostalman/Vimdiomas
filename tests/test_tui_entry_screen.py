@@ -2886,3 +2886,19 @@ async def test_n_typed_in_a_field_is_text_not_a_new_directory(ordered_tree):
         await pilot.press("n", "m", "o")
         await pilot.pause()
         assert pilot.app.screen.query_one("#word", Input).value == "nmo"
+
+
+async def test_create_leaves_the_lines_it_cannot_read_in_the_file(source_tree):
+    path = source_tree / "Vocabulary" / "Food.md"
+    text = path.read_text(encoding="utf-8")
+    path.write_text(text.replace("## Meat\n\n", "## Meat\n\n你好\tni3hao3\n"), encoding="utf-8")
+    app = _HostApp(source_tree)
+    async with app.run_test() as pilot:
+        await _on_meat(pilot)
+        await _fill(pilot, word="你", translation="you")
+        pilot.app.screen._create_entry()
+        await pilot.pause()
+
+    written = path.read_text(encoding="utf-8")
+    assert "## Meat\n\n你好\tni3hao3\n" in written
+    assert "你\tni3\tyou\n" in written

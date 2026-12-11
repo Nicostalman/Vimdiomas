@@ -1,7 +1,15 @@
 import shlex
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Category, Deck, Entry, Explanation, Warning, split_category_heading
+from vimdiomas.models import (
+    Category,
+    Deck,
+    Entry,
+    Explanation,
+    KeptLine,
+    Warning,
+    split_category_heading,
+)
 from vimdiomas.pinyin import grammar_syllables, is_hanzi, is_syllable
 
 
@@ -51,6 +59,9 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     line is an unrecognized line. A grammar row with no translation is also
     read without its final tab (`_is_trimmed_structure`).
 
+    An unrecognized line is in the deck too, as a `KeptLine`, so that writing
+    the deck back doesn't delete it.
+
     The warnings are the file's deviations from the format `writer.write`
     produces, and they are *reported* only where the deviation is lossy — the
     text does not reach the PDF as itself, or is read back as something other
@@ -67,9 +78,29 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     last_entry: Entry | None = None
     last_explanation: Explanation | None = None
     header_consumed = False
+    header_line = 0
     tags_heading_seen = False
 
-    for line_number, raw_line in enumerate(text.splitlines(), start=1):
+    raw_lines = text.splitlines()
+
+    def keep(kept: list[KeptLine], index: int) -> None:
+        """Keep the current line, with `index` items of its section before it.
+        Right under the `# ` header counts as after a blank line: the writer
+        puts one, and may move the header away from here."""
+        blank_before = line_number > 1 and (
+            raw_lines[line_number - 2].strip() == "" or line_number - 1 == header_line
+        )
+        blank_after = line_number < len(raw_lines) and raw_lines[line_number].strip() == ""
+        kept.append(KeptLine(index, raw_line, blank_before, blank_after))
+
+    def unrecognized() -> None:
+        warnings.append(Warning(line_number, "unrecognized line", raw_line))
+        if current_category is None:
+            keep(deck.kept, len(deck.uncategorized))
+        else:
+            keep(current_category.kept, len(current_category.entries))
+
+    for line_number, raw_line in enumerate(raw_lines, start=1):
         stripped = raw_line.strip()
 
         if stripped == "":
@@ -79,6 +110,11 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
 
         if not header_consumed and stripped.startswith("# ") and not stripped.startswith("## "):
             header_consumed = True
+            header_line = line_number
+            last_entry = None
+            last_explanation = None
+            if not deck.uncategorized and not deck.categories:
+                deck.kept_above, deck.kept = deck.kept, []
             header_title = stripped[2:].strip()
             if header_title != filename_stem:
                 warnings.append(
@@ -129,24 +165,33 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
             tokens = _split_tags_line(stripped)
             if tokens is None:
                 warnings.append(Warning(line_number, "unparseable tag syntax", raw_line))
+                keep(deck.kept_tags, 0)
             else:
                 # A token with no `#` is not a tag and is not written by the
                 # app: prose under `## Tags`, or an entry row after it, each
                 # word of which otherwise becomes a tag of its own and shows
-                # up in Browse's filter. Still collected, exactly as before —
-                # the warning reports, it does not change the deck.
+                # up in Browse's filter. Still collected, so it is written back
+                # as tags — except a line with a tab, an entry row that tags
+                # would mangle: that one is kept as it is.
                 not_tags = [token for token in tokens if not token.startswith("#")]
                 if not_tags:
                     warnings.append(
                         Warning(line_number, "not a tag: " + ", ".join(not_tags), raw_line)
                     )
-                deck.tags.extend(token.lstrip("#") for token in tokens)
+                if not_tags and "\t" in stripped:
+                    keep(deck.kept_tags, 0)
+                else:
+                    deck.tags.extend(token.lstrip("#") for token in tokens)
             last_entry = None
             continue
 
         is_indented = raw_line != raw_line.lstrip()
         if is_indented and stripped.startswith("*") and stripped.endswith("*") and last_entry is not None:
-            last_entry.note = stripped[1:-1]
+            if last_entry.note is None:
+                last_entry.note = stripped[1:-1]
+            else:
+                # An entry has one note: a second would replace the first.
+                unrecognized()
             continue
 
         # A row has one tab fewer than it has columns.
@@ -226,7 +271,7 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
             last_entry = None
             continue
 
-        warnings.append(Warning(line_number, "unrecognized line", raw_line))
+        unrecognized()
         last_entry = None
         last_explanation = None
 
