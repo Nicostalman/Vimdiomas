@@ -425,3 +425,33 @@ def normalise_grammar(word: str, reading: str) -> str:
     if len(grammar_syllables(word, converted)) < hanzi:
         converted = convert(with_neutral=True)
     return converted
+
+
+# A run of hanzi in prose, and the parenthesis right after it, if any.
+_HANZI_IN_PROSE_RE = re.compile(_HANZI_RUN_RE.pattern + r"(?:(\s*[(（])([^()（）]*)([)）]))?")
+
+
+def annotate_hanzi(text: str, *, unsupported: list[str] | None = None) -> str:
+    """Prose with the pinyin of each run of hanzi after it, in parentheses:
+    "Se usa 要 para" is "Se usa 要 (yào) para".
+
+    A run that already has its pinyin there keeps it, tone-marked: that is how
+    to correct a guess, "行 (hang2)". Any other parenthesis is left alone."""
+
+    def annotate(match: re.Match) -> str:
+        opening, inside, closing = match.groups()
+        run = _HANZI_RUN_RE.match(match.group()).group()
+        rest = match.group()[len(run) :]
+        if inside is not None:
+            try:
+                typed = normalise(inside)
+            except ValueError:
+                typed = ""
+            if syllable_count(typed) == len(run):
+                return run + opening + to_tone_marks(typed, unsupported=unsupported) + closing
+        pinyin = f" ({to_tone_marks(_guess_run(run), unsupported=unsupported)})"
+        # A letter typed right against the hanzi would touch the parenthesis.
+        following = rest or text[match.end() : match.end() + 1]
+        return run + pinyin + (" " if following[:1].isalnum() else "") + rest
+
+    return _HANZI_IN_PROSE_RE.sub(annotate, text)
