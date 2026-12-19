@@ -6,7 +6,8 @@ from rich.cells import cell_len
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
 from vimdiomas.store import ContentHit
-from vimdiomas.tui.screens.base import KeyLegend
+from vimdiomas.tui.palette import ThemedApp
+from vimdiomas.tui.screens.base import ModeBar
 from vimdiomas.tui.screens.browse import (
     BrowseScreen,
     format_row,
@@ -14,7 +15,6 @@ from vimdiomas.tui.screens.browse import (
     hit_location,
     hit_style,
     list_pdfs,
-    paths_with_tag,
 )
 from vimdiomas.tui.screens.panels import Panel
 from textual.app import App
@@ -37,6 +37,10 @@ class _HostApp(App):
         if self._mode is not None:
             screen.mode = self._mode
         self.push_screen(screen)
+
+
+class _StyledHostApp(_HostApp, ThemedApp):
+    """The same with the app's own stylesheet, for what depends on the layout."""
 
 
 @pytest.fixture
@@ -75,21 +79,6 @@ async def test_list_pdfs_returns_relative_paths(tree):
     assert paths == {"Vocabulary/Food.pdf", "Grammar/Asking for directions.pdf"}
 
 
-async def test_paths_with_tag_only_includes_compiled_files(tree):
-    # Numbers.md has no tags at all, and isn't compiled - shouldn't appear regardless.
-    travel = paths_with_tag(tree, "travel", kind=CHARACTER_PHONETIC)
-    assert travel == {
-        Path("Vocabulary/Food.pdf"),
-        Path("Grammar/Asking for directions.pdf"),
-    }
-
-    exam = paths_with_tag(tree, "C1 exam", kind=CHARACTER_PHONETIC)
-    assert exam == {Path("Grammar/Asking for directions.pdf")}
-
-    nothing = paths_with_tag(tree, "nonexistent", kind=CHARACTER_PHONETIC)
-    assert nothing == set()
-
-
 async def test_unfiltered_lists_all_notebook_pdfs(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
@@ -106,32 +95,10 @@ async def test_filename_filter_ranks_via_fuzzy(tree):
         assert labels[0] == "Vocabulary/Food.pdf"
 
 
-async def test_tag_filter_excludes_untagged_and_uncompiled(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        pilot.app.screen.query_one("#tag-filter").value = "C1 exam"
-        await pilot.pause()
-        labels = _labels(pilot.app.screen)
-        assert labels == ["Grammar/Asking for directions.pdf"]
-
-
-async def test_combined_filename_and_tag_filter(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        # "Vocabulary/Food" isn't a fuzzy subsequence of the other candidate,
-        # so this genuinely tests the filename+tag intersection rather than
-        # relying on both filters happening to admit everything.
-        pilot.app.screen.query_one("#query").value = "Vocabulary/Food"
-        pilot.app.screen.query_one("#tag-filter").value = "travel"
-        await pilot.pause()
-        labels = _labels(pilot.app.screen)
-        assert labels == ["Vocabulary/Food.pdf"]
-
-
 async def test_no_matches_shows_empty_state(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
-        pilot.app.screen.query_one("#tag-filter").value = "nonexistent"
+        pilot.app.screen.query_one("#query").value = "zzz"
         await pilot.pause()
         assert _labels(pilot.app.screen) == []
         assert pilot.app.screen.query_one("#empty-state", Static).display is True
@@ -157,67 +124,55 @@ async def test_capital_l_from_results_panel_does_nothing(tree):
 async def test_shift_left_from_input_does_not_switch_panel(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
-        tag_filter = pilot.app.screen.query_one("#tag-filter")
-        tag_filter.focus()
         await pilot.pause()
+        query = pilot.app.screen.query_one("#query")
 
         await pilot.press("shift+left")
         await pilot.pause()
-        assert pilot.app.focused is tag_filter
+        assert pilot.app.focused is query
 
 
-async def test_panels_stack_query_then_results_then_tag(tree):
+async def test_the_search_is_above_the_results(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
-        query_panel = pilot.app.screen.query_one("#query-panel", Panel)
-        results_panel = pilot.app.screen.query_one("#results-panel", Panel)
-        tag_panel = pilot.app.screen.query_one("#tag-panel", Panel)
-        assert query_panel.region.y < results_panel.region.y < tag_panel.region.y
+        panels = list(pilot.app.screen.query(Panel))
+        assert [panel.id for panel in panels] == ["query-panel", "results-panel"]
+        assert panels[0].region.y < panels[1].region.y
 
 
-async def test_escape_from_tag_filter_focuses_panel(tree):
+async def test_escape_from_the_field_focuses_its_panel(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-        tag_filter.focus()
         await pilot.pause()
-
         await pilot.press("escape")
         await pilot.pause()
-        panel = pilot.app.screen.query_one("#tag-panel", Panel)
-        assert pilot.app.focused is panel
+        assert pilot.app.focused is pilot.app.screen.query_one("#query-panel", Panel)
 
 
-# -- M3 · Search by content: three panels makes the backpanel reachable ----
+# -- M3 · Search by content: two panels make the backpanel reachable ----
 
 
-async def test_j_k_move_between_the_three_panels(tree):
+async def test_j_k_move_between_the_two_panels(tree):
     # From a panel itself, which a field has to climb to with escape.
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
-        await pilot.press("escape")
+        await pilot.press("escape", "J")
         await pilot.pause()
+        assert pilot.app.focused is pilot.app.screen.query_one("#results", OptionList)
 
-        await pilot.press("J")
+        await pilot.press("escape", "K")
         await pilot.pause()
-        results = pilot.app.screen.query_one("#results", OptionList)
-        assert pilot.app.focused is results
-
-        await pilot.press("escape")
-        await pilot.pause()
-        await pilot.press("J")
-        await pilot.pause()
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-        assert pilot.app.focused is tag_filter
+        assert pilot.app.focused is pilot.app.screen.query_one("#query", Input)
 
 
 @pytest.mark.parametrize(
     ("key", "target"),
-    [("J", "tag-filter"), ("shift+down", "tag-filter"), ("K", "query"), ("shift+up", "query")],
+    [("K", "query"), ("shift+up", "query"), ("J", "results"), ("shift+down", "results")],
 )
-async def test_shift_jk_leave_the_results_without_escape(tree, key, target):
+async def test_shift_k_leaves_the_results_without_escape(tree, key, target):
+    # Nothing is below them, so shift with j stays.
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         pilot.app.screen.query_one("#results", OptionList).focus()
@@ -237,18 +192,6 @@ async def test_capital_j_in_a_field_is_a_letter(tree):
         await pilot.pause()
         assert pilot.app.focused is query
         assert query.value == "J"
-
-
-async def test_q_from_a_filter_field_types_q(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-        tag_filter.focus()
-        await pilot.pause()
-
-        await pilot.press("q")
-        await pilot.pause()
-        assert tag_filter.value == "q"
 
 
 async def test_q_from_results_pops_the_screen(tree):
@@ -280,74 +223,96 @@ async def test_filtering_highlights_the_first_result(tree):
         assert results.highlighted == 0
 
 
-# -- M3 · Search by content: tab toggles the mode --------------------------
+# -- 1 and 2 change the mode, tab the panel --------------------------------
+
+
+def _assert_mode(screen, mode):
+    assert screen.mode == mode
+    bar = screen.query_one(ModeBar)
+    assert bar.mode == mode
+    assert str(bar.render()) == "1 Content  2 Filename"
+    assert screen.query_one("#query", Input).placeholder == {
+        "content": "Search entries and categories",
+        "filename": "Filter by filename",
+    }[mode]
 
 
 async def test_opening_starts_in_content_mode(tree):
-    app = _HostApp(tree)
-    async with app.run_test() as pilot:
+    async with _HostApp(tree).run_test() as pilot:
         await pilot.pause()
-        badge = pilot.app.screen.query_one("#mode-badge", Static)
-        assert str(badge.render()) == "CONTENT MODE"
-        assert badge.has_class("mode-content")
-        query = pilot.app.screen.query_one("#query", Input)
-        assert query.placeholder == "Search entries and categories"
+        _assert_mode(pilot.app.screen, "content")
 
 
-@pytest.mark.parametrize("focus_id", ["query", "tag-filter", "results"])
-async def test_tab_toggles_mode_and_keeps_focus(tree, focus_id):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
+async def test_1_and_2_change_the_mode_from_the_results(tree):
+    async with _HostApp(tree).run_test() as pilot:
+        screen = pilot.app.screen
         await pilot.pause()
-        focused = pilot.app.screen.query_one(f"#{focus_id}")
-        focused.focus()
-        await pilot.pause()
-
+        # Nothing searched yet, so no list: the panel itself takes the focus.
         await pilot.press("tab")
         await pilot.pause()
+        panel = screen.query_one("#results-panel", Panel)
+        assert pilot.app.focused is panel
 
-        badge = pilot.app.screen.query_one("#mode-badge", Static)
-        assert str(badge.render()) == "CONTENT MODE"
-        assert badge.has_class("mode-content")
-        query = pilot.app.screen.query_one("#query", Input)
-        assert query.placeholder == "Search entries and categories"
-        legend = pilot.app.screen.query_one(KeyLegend)
-        assert "search by filename" in str(legend.render())
-        if focus_id != "results":
-            # The results list is empty in content mode (no query typed
-            # yet), so it cannot keep focus (next test covers that case).
+        for key, mode, focused in [
+            ("2", "filename", screen.query_one("#results", OptionList)),
+            ("2", "filename", screen.query_one("#results", OptionList)),
+            ("1", "content", panel),
+            ("2", "filename", screen.query_one("#results", OptionList)),
+        ]:
+            await pilot.press(key)
+            await pilot.pause()
+            _assert_mode(screen, mode)
             assert pilot.app.focused is focused
 
 
-async def test_tab_from_results_into_an_empty_mode_focuses_query(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
+async def test_1_and_2_change_the_mode_from_the_panel_of_the_field(tree):
+    async with _HostApp(tree).run_test() as pilot:
         await pilot.pause()
-        results = pilot.app.screen.query_one("#results", OptionList)
-        results.focus()
+        await pilot.press("escape", "2")
         await pilot.pause()
+        _assert_mode(pilot.app.screen, "filename")
+        assert pilot.app.focused is pilot.app.screen.query_one("#query-panel", Panel)
+
+
+async def test_1_and_2_in_the_field_are_text(tree):
+    async with _HostApp(tree).run_test() as pilot:
+        await pilot.pause()
+        await pilot.press(*"he2")
+        await pilot.pause()
+        assert pilot.app.screen.query_one("#query", Input).value == "he2"
+        _assert_mode(pilot.app.screen, "content")
+
+
+@pytest.mark.parametrize("key", ["tab", "shift+tab"])
+async def test_tab_goes_from_one_panel_to_the_other(tree, key):
+    async with _HostApp(tree, mode="filename").run_test() as pilot:
+        await pilot.pause()
+        for target in ("results", "query", "results"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert pilot.app.focused is pilot.app.screen.query_one(f"#{target}")
+        _assert_mode(pilot.app.screen, "filename")
+
+
+async def test_tab_on_a_focused_panel_goes_to_the_other_one(tree):
+    async with _HostApp(tree).run_test() as pilot:
+        await pilot.pause()
+        await pilot.press("escape", "tab")
+        await pilot.pause()
+        # Empty: the panel itself, from where tab still comes back.
+        assert pilot.app.focused is pilot.app.screen.query_one("#results-panel", Panel)
 
         await pilot.press("tab")
         await pilot.pause()
-
-        query = pilot.app.screen.query_one("#query", Input)
-        assert pilot.app.focused is query
+        assert pilot.app.focused is pilot.app.screen.query_one("#query", Input)
 
 
-async def test_tab_on_a_focused_panel_focuses_content_instead_of_toggling(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
+async def test_tab_on_the_backpanel_goes_into_the_search(tree):
+    async with _HostApp(tree).run_test() as pilot:
         await pilot.pause()
-        await pilot.press("escape")
+        await pilot.press("escape", "escape", "tab")
         await pilot.pause()
-
-        await pilot.press("tab")
-        await pilot.pause()
-
-        badge = pilot.app.screen.query_one("#mode-badge", Static)
-        assert str(badge.render()) == "FILENAME MODE"
-        query = pilot.app.screen.query_one("#query", Input)
-        assert pilot.app.focused is query
+        assert pilot.app.focused is pilot.app.screen.query_one("#query", Input)
 
 
 async def test_query_text_is_kept_across_a_mode_toggle(tree):
@@ -357,16 +322,17 @@ async def test_query_text_is_kept_across_a_mode_toggle(tree):
         query.value = "你好"
         await pilot.pause()
 
-        await pilot.press("tab")
+        await pilot.press("tab", "1")
         await pilot.pause()
 
+        assert pilot.app.screen.mode == "content"
         assert pilot.app.screen.query_one("#query", Input).value == "你好"
 
 
 async def test_reopening_browse_starts_in_content_mode_again(tree):
     app = _HostApp(tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("tab", "2")
         await pilot.pause()
         assert pilot.app.screen.mode == "filename"
 
@@ -390,47 +356,16 @@ async def test_enter_in_query_focuses_results_when_present(tree):
         assert pilot.app.focused is results
 
 
-async def test_enter_in_query_focuses_tag_filter_without_results(tree):
+async def test_enter_in_query_stays_there_without_results(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         query = pilot.app.screen.query_one("#query", Input)
         query.value = "nothing matches this"
         await pilot.pause()
-        query.focus()
-        await pilot.pause()
 
         await pilot.press("enter")
         await pilot.pause()
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-        assert pilot.app.focused is tag_filter
-
-
-async def test_enter_in_tag_filter_does_nothing_with_results(tree):
-    # The tag field is the last panel, so there is no next one to move to.
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-        tag_filter.focus()
-        await pilot.pause()
-
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused is tag_filter
-
-
-async def test_enter_in_tag_filter_does_nothing_without_results(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-        tag_filter.value = "nonexistent"
-        await pilot.pause()
-        tag_filter.focus()
-        await pilot.pause()
-
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused is tag_filter
+        assert pilot.app.focused is query
 
 
 async def test_selecting_a_result_opens_it(tree):
@@ -462,16 +397,6 @@ async def test_bracket_filenames_are_listed_literally(tmp_path):
         # prompt as markup at render time.
         visual = results._get_visual(results.get_option_at_index(0))
         assert str(visual) == "[b]x.pdf"
-
-
-async def test_paths_with_tag_in_a_german_tree(tmp_path):
-    """Browse takes the notebook's kind, so a German file's
-    two-column rows are not read as stray lines on the way to its tags."""
-    (tmp_path / "Vocabulary").mkdir()
-    (tmp_path / "Vocabulary" / "Essen.md").write_text(
-        "# Essen\n\nHaus\thouse\n\n## Tags\n\n#food\n", encoding="utf-8"
-    )
-    assert paths_with_tag(tmp_path, "food", kind=ALPHABETICAL) == {Path("Vocabulary/Essen.pdf")}
 
 
 # -- M3 · Search by content: format_row() / hit_fields() / hit_location() --
@@ -651,6 +576,26 @@ async def test_content_mode_category_rows_and_grammar_entries(content_tree):
         assert any("和" in label for label in _labels(pilot.app.screen))
 
 
+@pytest.mark.parametrize("count", [1, 60])
+@pytest.mark.parametrize("width", [60, 80, 120])
+async def test_a_content_row_fills_one_line_with_or_without_a_scrollbar(tmp_path, count, width):
+    (tmp_path / "Food.md").write_text(
+        "# Food\n\n## Meat\n\n" + "牛肉\tniu2rou4\tbeef\n" * count, encoding="utf-8"
+    )
+
+    async with _StyledHostApp(tmp_path).run_test(size=(width, 30)) as pilot:
+        await pilot.pause()
+        pilot.app.screen.query_one("#query", Input).value = "beef"
+        await pilot.pause()
+
+        results = pilot.app.screen.query_one("#results", OptionList)
+        assert results.option_count == count
+        assert results.show_vertical_scrollbar is (count > 1)
+        assert results.virtual_size.height == count
+        # Nothing to spare either: the location ends where the row does.
+        assert results.render_line(0).text.endswith("Food › Meat")
+
+
 async def test_content_mode_no_matches(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
@@ -663,23 +608,6 @@ async def test_content_mode_no_matches(content_tree):
         empty = pilot.app.screen.query_one("#empty-state", Static)
         assert empty.display is True
         assert str(empty.render()) == "No matches."
-
-
-async def test_content_mode_tag_filter_limits_hits(content_tree):
-    app = _HostApp(content_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        query = pilot.app.screen.query_one("#query", Input)
-        tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
-
-        query.value = "ni"
-        tag_filter.value = "greeting"
-        await pilot.pause()
-        assert any("你好" in label for label in _labels(pilot.app.screen))
-
-        tag_filter.value = "nonexistent"
-        await pilot.pause()
-        assert _labels(pilot.app.screen) == []
 
 
 async def test_enter_on_an_entry_result_opens_its_compiled_pdf(content_tree):
@@ -765,28 +693,13 @@ def _notes(pilot):
     return [n.message for n in pilot.app._notifications]
 
 
-async def test_tag_filter_skips_an_unreadable_file_in_filename_mode(tree):
-    (tree / "Vocabulary" / "0-Bad.md").write_bytes(b"# Bad\n\xff\n")
-    (tree / "Vocabulary" / "0-Bad.pdf").write_bytes(b"%PDF fake")
-
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        pilot.app.screen.query_one("#tag-filter").value = "food"
-        await pilot.pause()
-
-        assert _labels(pilot.app.screen) == ["Vocabulary/Food.pdf"]
-        assert _notes(pilot) == []
-        assert pilot.app.is_running
-
-
-async def test_tag_filter_skips_an_unreadable_file_in_content_mode(content_tree):
+async def test_content_mode_skips_an_unreadable_file(content_tree):
     (content_tree / "Vocabulary" / "0-Bad.md").write_bytes(b"# Bad\n\xff\n")
 
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
         await pilot.pause()
         pilot.app.screen.query_one("#query", Input).value = "ni"
-        pilot.app.screen.query_one("#tag-filter", Input).value = "greeting"
         await pilot.pause()
 
         assert any("你好" in label for label in _labels(pilot.app.screen))

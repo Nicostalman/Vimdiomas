@@ -1,4 +1,5 @@
 from pathlib import Path
+from typing import Literal
 
 from rich.cells import cell_len
 from rich.text import Text
@@ -12,23 +13,33 @@ from textual.widgets.option_list import Option
 from vimdiomas.languages import LanguageKind
 from vimdiomas.pinyin import display_grammar_reading, display_reading
 from vimdiomas.platform import open_file
-from vimdiomas.store import ContentHit, ContentIndex, fuzzy, search_content, tag_index
-from vimdiomas.tui.screens.base import KeyLegend, VimOptionList, literal, open_source_pdf
-from vimdiomas.tui.screens.panels import Backpanel, Direction, Panel, PanelScreen, TextField
+from vimdiomas.store import ContentHit, ContentIndex, fuzzy, search_content
+from vimdiomas.tui.palette import MODE_MD, MODE_PDF
+from vimdiomas.tui.screens.base import (
+    KeyLegend,
+    ModeBar,
+    VimOptionList,
+    literal,
+    open_source_pdf,
+)
+from vimdiomas.tui.screens.panels import Backpanel, Panel, PanelScreen, TextField
 
 EMPTY_MESSAGE = "No matches."
 CONTENT_HINT = "Type to search entries and categories."
 
-MODE_LABEL_FILENAME = "FILENAME MODE"
-MODE_LABEL_CONTENT = "CONTENT MODE"
+# Browse's modes, each with the key that enters it and its colour.
+BrowseMode = Literal["content", "filename"]
+BROWSE_MODES: list[tuple[str, BrowseMode, str, str]] = [
+    ("1", "content", "Content", MODE_MD),
+    ("2", "filename", "Filename", MODE_PDF),
+]
 
 # The screen's own keys; the ones every screen shares are in Settings.
-_LEGEND_SHARED = [
+LEGEND = [
+    ("Tab", "from the search to the results, and back"),
+    ("1 / 2", "from the results, change mode"),
     ("Enter", "go to the results / open the PDF"),
-    ("Shift+J/K", "from the results, to the panel below / above"),
 ]
-LEGEND_FILENAME = [("Tab", "search by content"), *_LEGEND_SHARED]
-LEGEND_CONTENT = [("Tab", "search by filename"), *_LEGEND_SHARED]
 
 PLACEHOLDER_FILENAME = "Filter by filename"
 PLACEHOLDER_CONTENT = "Search entries and categories"
@@ -43,15 +54,6 @@ MINIMUM_RESULTS_WIDTH = 8
 def list_pdfs(tree_root: Path) -> list[Path]:
     """Every .pdf under tree_root, as paths relative to it."""
     return sorted(path.relative_to(tree_root) for path in tree_root.rglob("*.pdf"))
-
-
-def paths_with_tag(tree_root: Path, tag: str, *, kind: LanguageKind) -> set[Path]:
-    """Tree-relative .pdf paths whose source .md carries `tag`."""
-    cache = tag_index(tree_root, kind=kind)
-    tagged_source_paths = cache.files_for(tag)
-    return {
-        path.relative_to(tree_root).with_suffix(".pdf") for path in tagged_source_paths
-    }
 
 
 def open_pdf(path: Path) -> None:
@@ -228,29 +230,35 @@ def _hard_clamp(text: Text, width: int) -> Text:
 
 
 class ResultsList(VimOptionList):
-    """Browse's results. Shift with j or k leaves for the panel below or above
-    straight from the list, with no `escape` first: the list has no use of its
-    own for those keys, unlike the fields, where J and K are letters."""
+    """Browse's results. Shift with k leaves for the search above straight
+    from the list, with no `escape` first: the list has no use of its own for
+    that key, unlike the field, where K is a letter."""
 
     BINDINGS = [
-        Binding("J,shift+down", "leave('down')", "Panel down", show=False),
-        Binding("K,shift+up", "leave('up')", "Panel up", show=False),
+        Binding("K,shift+up", "leave", "Panel up", show=False),
     ]
 
-    def action_leave(self, direction: Direction) -> None:
-        self.query_ancestor(Panel).move(direction)
+    def action_leave(self) -> None:
+        self.query_ancestor(Panel).move("up")
 
 
 class BrowseScreen(PanelScreen):
+    """A search field over its results, in two modes. `1` and `2` change mode
+    as on the Tree screen; in the field they are digits (`ni3`)."""
+
     BINDINGS = [
-        Binding("tab", "toggle_mode", "Toggle mode", show=False),
+        # Priority: a focused panel would otherwise take `tab` to go into its
+        # own content, and here it always goes to the other panel.
+        Binding("tab,shift+tab", "other_panel", "Other panel", show=False, priority=True),
+        Binding("1", "set_mode('content')", "Content mode", show=False),
+        Binding("2", "set_mode('filename')", "Filename mode", show=False),
     ]
 
     def __init__(self, tree_root: Path, *, kind: LanguageKind) -> None:
         super().__init__()
         self.tree_root = tree_root
         self.kind = kind
-        self.mode: str = "content"
+        self.mode: BrowseMode = "content"
         self._content_index = ContentIndex()
         self._content_hits: list[ContentHit] = []
 
@@ -259,12 +267,10 @@ class BrowseScreen(PanelScreen):
             with Panel(id="query-panel"):
                 yield TextField(id="query")
             with Panel(id="results-panel"):
-                yield Static(id="mode-badge")
+                yield ModeBar(self.mode, BROWSE_MODES)
                 yield ResultsList(id="results")
                 yield Static(EMPTY_MESSAGE, id="empty-state")
-                yield KeyLegend(LEGEND_CONTENT)
-            with Panel(id="tag-panel"):
-                yield TextField(placeholder="Filter by tag", id="tag-filter")
+                yield KeyLegend(LEGEND)
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -273,31 +279,31 @@ class BrowseScreen(PanelScreen):
     def on_resize(self, event: events.Resize) -> None:
         self._refresh_results()
 
-    def action_toggle_mode(self) -> None:
-        focused = self.focused
-        focused_id = focused.id if focused is not None else None
-        if focused_id not in ("query", "tag-filter", "results"):
+    def action_other_panel(self) -> None:
+        query_panel = self.query_one("#query-panel", Panel)
+        results_panel = self.query_one("#results-panel", Panel)
+        if query_panel.has_focus or query_panel.has_focus_within:
+            results_panel.focus_content()
+        else:
+            query_panel.focus_content()
+
+    def action_set_mode(self, mode: BrowseMode) -> None:
+        if mode == self.mode:
             return
-        self.mode = "content" if self.mode == "filename" else "filename"
+        results_panel = self.query_one("#results-panel", Panel)
+        from_results = results_panel.has_focus or results_panel.has_focus_within
+        self.mode = mode
         self._apply_mode()
-        if focused_id == "results":
-            results = self.query_one("#results", OptionList)
-            if results.option_count == 0:
-                self.query_one("#query", TextField).focus()
+        if from_results:
+            # The list is hidden while it is empty: on the panel then, where
+            # `1` and `2` still work, and back on the list once it has rows.
+            results_panel.focus_content()
 
     def _apply_mode(self) -> None:
-        is_filename = self.mode == "filename"
-        query = self.query_one("#query", TextField)
-        query.placeholder = PLACEHOLDER_FILENAME if is_filename else PLACEHOLDER_CONTENT
-
-        badge = self.query_one("#mode-badge", Static)
-        badge.set_class(is_filename, "mode-filename")
-        badge.set_class(not is_filename, "mode-content")
-        badge.update(MODE_LABEL_FILENAME if is_filename else MODE_LABEL_CONTENT)
-
-        self.query_one(KeyLegend).show_keys(
-            LEGEND_FILENAME if is_filename else LEGEND_CONTENT
+        self.query_one("#query", TextField).placeholder = (
+            PLACEHOLDER_FILENAME if self.mode == "filename" else PLACEHOLDER_CONTENT
         )
+        self.query_one(ModeBar).mode = self.mode
         self._refresh_results()
 
     @on(Input.Submitted, "#query")
@@ -305,12 +311,9 @@ class BrowseScreen(PanelScreen):
         results = self.query_one("#results", OptionList)
         if results.option_count:
             results.focus()
-        else:
-            self.query_one("#tag-filter", TextField).focus()
 
     @on(Input.Changed, "#query")
-    @on(Input.Changed, "#tag-filter")
-    def _on_filter_changed(self, event: Input.Changed) -> None:
+    def _on_query_changed(self, event: Input.Changed) -> None:
         self._refresh_results()
 
     def _refresh_results(self) -> None:
@@ -331,11 +334,6 @@ class BrowseScreen(PanelScreen):
         query = self.query_one("#query", Input).value
         if query:
             candidates = fuzzy(query, candidates)
-
-        tag_query = self.query_one("#tag-filter", Input).value
-        if tag_query:
-            tagged = {str(path) for path in paths_with_tag(self.tree_root, tag_query, kind=self.kind)}
-            candidates = [c for c in candidates if c in tagged]
 
         results = self.query_one("#results", OptionList)
         results.clear_options()
@@ -365,12 +363,7 @@ class BrowseScreen(PanelScreen):
 
         self._content_index.refresh(self.tree_root, kind=self.kind)
 
-        tag_query = self.query_one("#tag-filter", Input).value
-        tagged = tag_index(self.tree_root, kind=self.kind).files_for(tag_query) if tag_query else None
-
-        hits = search_content(
-            self._content_index, query, tree_root=self.tree_root, kind=self.kind, tagged=tagged
-        )
+        hits = search_content(self._content_index, query, tree_root=self.tree_root, kind=self.kind)
         self._content_hits = hits
 
         results.clear_options()
@@ -390,8 +383,15 @@ class BrowseScreen(PanelScreen):
         # `#results-panel`'s own content size, not `#results`'s: the list is
         # only ever displayed once there are hits, so right when it first
         # becomes visible its own size can still be the stale pre-layout
-        # one (0x0) — the panel around it is visible from the start.
-        width = self.query_one("#results-panel", Panel).content_size.width
+        # one (0x0) — the panel around it is visible from the start. From it
+        # goes what the list puts around a row: its gutter, which counts the
+        # scrollbar (`app.tcss` keeps its place free), and the row's padding.
+        results = self.query_one("#results", OptionList)
+        width = (
+            self.query_one("#results-panel", Panel).content_size.width
+            - results.gutter.width
+            - results.get_component_styles("option-list--option").padding.width
+        )
         return max(width, MINIMUM_RESULTS_WIDTH)
 
     @on(OptionList.OptionSelected, "#results")

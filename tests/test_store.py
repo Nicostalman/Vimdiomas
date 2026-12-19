@@ -8,14 +8,12 @@ from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
 from vimdiomas.store import (
     ContentIndex,
     SourceReadError,
-    TagCache,
     ensure_tree,
     fold,
     fuzzy,
     pinyin_key,
     read_source,
     search_content,
-    tag_index,
     walk,
 )
 
@@ -41,57 +39,6 @@ def test_walk_builds_directory_file_category_tree():
     directions = next(f for f in grammar.files if f.path.name == "Asking for directions.md")
     assert directions.categories == []
     assert directions.has_uncategorized is True
-
-
-def test_tag_index_finds_file_by_multi_word_tag():
-    cache = tag_index(FIXTURE_ROOT, kind=CHARACTER_PHONETIC)
-    files = cache.files_for("C1 exam")
-    assert {p.name for p in files} == {"Food.md", "Asking for directions.md"}
-
-
-def test_tag_index_single_word_tag_across_files():
-    cache = tag_index(FIXTURE_ROOT, kind=CHARACTER_PHONETIC)
-    files = cache.files_for("travel")
-    assert {p.name for p in files} == {"Food.md", "Numbers.md", "Asking for directions.md"}
-
-
-def test_tag_index_reuses_cache_for_unchanged_files(tmp_path, monkeypatch):
-    (tmp_path / "One.md").write_text("# One\n\nA\tpi1\ta\n\n## Tags\n\n#x\n", encoding="utf-8")
-
-    parse_calls = []
-    import vimdiomas.store as store_module
-
-    original_parse = store_module.parse
-
-    def counting_parse(text, stem, **kwargs):
-        parse_calls.append(stem)
-        return original_parse(text, stem, **kwargs)
-
-    monkeypatch.setattr(store_module, "parse", counting_parse)
-
-    cache = tag_index(tmp_path, kind=CHARACTER_PHONETIC)
-    assert parse_calls == ["One"]
-
-    cache = tag_index(tmp_path, cache, kind=CHARACTER_PHONETIC)
-    assert parse_calls == ["One"]  # no re-parse: mtime unchanged
-
-
-def test_tag_index_updates_after_mtime_change(tmp_path):
-    path = tmp_path / "One.md"
-    path.write_text("# One\n\nA\tpi1\ta\n\n## Tags\n\n#x\n", encoding="utf-8")
-
-    cache = tag_index(tmp_path, kind=CHARACTER_PHONETIC)
-    assert cache.files_for("x") == {path}
-    assert cache.files_for("y") == set()
-
-    time.sleep(0.01)
-    path.write_text("# One\n\nA\tpi1\ta\n\n## Tags\n\n#y\n", encoding="utf-8")
-    new_mtime = time.time() + 1
-    os.utime(path, (new_mtime, new_mtime))
-
-    cache = tag_index(tmp_path, cache, kind=CHARACTER_PHONETIC)
-    assert cache.files_for("x") == set()
-    assert cache.files_for("y") == {path}
 
 
 def test_fuzzy_ranks_food_above_fried_noodles():
@@ -357,10 +304,10 @@ def _german_tree(root: Path) -> Path:
     return root
 
 
-def _search(root, query, *, kind, tagged=None):
+def _search(root, query, *, kind):
     index = ContentIndex()
     index.refresh(root, kind=kind)
-    return search_content(index, query, tree_root=root, kind=kind, tagged=tagged)
+    return search_content(index, query, tree_root=root, kind=kind)
 
 
 def test_search_content_hanzi_finds_only_that_entry(tmp_path):
@@ -467,17 +414,6 @@ def test_search_content_order_is_tree_order(tmp_path):
     assert hits[0].source == root / "Grammar" / "Conjunctions.md"
 
 
-def test_search_content_tagged_limits_to_those_files(tmp_path):
-    root = _chinese_tree(tmp_path)
-    tagged = {root / "Vocabulary" / "Saludos.md"}
-    hits = _search(root, "he2", kind=CHARACTER_PHONETIC, tagged=tagged)
-    assert hits == []
-
-    tagged = {root / "Grammar" / "Conjunctions.md"}
-    hits = _search(root, "he2", kind=CHARACTER_PHONETIC, tagged=tagged)
-    assert any(h.word == "和" for h in hits)
-
-
 def test_search_content_german_word_and_translation(tmp_path):
     root = _german_tree(tmp_path)
     for query in ("uber", "über", "about"):
@@ -579,40 +515,19 @@ def test_the_tree_warning_is_the_readers_message(tmp_path):
     assert tree.files[0].warnings[0].message == str(exc_info.value)
 
 
-@pytest.mark.parametrize("bad_name", ["0-Bad.md", "z-Bad.md"])
-def test_tag_index_skips_an_unreadable_file(tmp_path, bad_name):
-    (tmp_path / bad_name).write_bytes(BAD_BYTES)
-    good = tmp_path / "Good.md"
-    good.write_text(GOOD_TEXT, encoding="utf-8")
-
-    cache = tag_index(tmp_path, kind=CHARACTER_PHONETIC)
-
-    assert cache.files_for("fruit") == {good}
-    assert tmp_path / bad_name not in cache.mtimes
-    assert tmp_path / bad_name not in cache.tags
-
-
-def test_tag_index_picks_a_file_up_once_it_is_fixed(tmp_path):
-    path = tmp_path / "Bad.md"
-    path.write_bytes(BAD_BYTES)
-    cache = tag_index(tmp_path, kind=CHARACTER_PHONETIC)
-    assert path not in cache.tags
-
-    path.write_text(GOOD_TEXT, encoding="utf-8")
-    cache = tag_index(tmp_path, cache, kind=CHARACTER_PHONETIC)
-
-    assert cache.files_for("fruit") == {path}
-
-
-def test_tag_index_drops_a_file_that_goes_bad_after_it_was_indexed(tmp_path):
+def test_content_index_picks_a_file_up_once_it_is_fixed_and_drops_it_once_it_goes_bad(tmp_path):
     path = tmp_path / "One.md"
+    path.write_bytes(BAD_BYTES)
+    index = ContentIndex()
+    index.refresh(tmp_path, kind=CHARACTER_PHONETIC)
+    assert path not in index.entries
+
     path.write_text(GOOD_TEXT, encoding="utf-8")
-    cache = tag_index(tmp_path, kind=CHARACTER_PHONETIC)
-    assert cache.files_for("fruit") == {path}
+    index.refresh(tmp_path, kind=CHARACTER_PHONETIC)
+    assert path in index.entries
 
     path.write_bytes(BAD_BYTES)
     new_mtime = time.time() + 5
     os.utime(path, (new_mtime, new_mtime))
-    cache = tag_index(tmp_path, cache, kind=CHARACTER_PHONETIC)
-
-    assert cache.files_for("fruit") == set()
+    index.refresh(tmp_path, kind=CHARACTER_PHONETIC)
+    assert path not in index.entries

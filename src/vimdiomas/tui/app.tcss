@@ -251,16 +251,14 @@ Input > .input--cursor {
     text-style: none;
 }
 
-BrowseScreen #query-panel,
-BrowseScreen #tag-panel {
+BrowseScreen #query-panel {
     height: auto;
 }
 
 /* Exactly one row of content tall — TextField's usual
    margin-bottom, meant to space fields apart inside a shared panel, would
-   otherwise add a blank line inside each of these one-field panels. */
-BrowseScreen #query-panel TextField,
-BrowseScreen #tag-panel TextField {
+   otherwise add a blank line inside this one-field panel. */
+BrowseScreen #query-panel TextField {
     margin-bottom: 0;
 }
 
@@ -273,23 +271,18 @@ BrowseScreen #results-panel {
     height: 1fr;
 }
 
+/* The scrollbar's place is kept even when there is none, so a row is as wide
+   with few results as with many. */
 BrowseScreen #results {
     height: 1fr;
     border: none;
+    scrollbar-gutter: stable;
 }
 
 BrowseScreen #empty-state {
     height: 1fr;
     color: $text-muted;
     padding: 1 2;
-}
-
-#mode-badge.mode-filename {
-    color: $mode-pdf;
-}
-
-#mode-badge.mode-content {
-    color: $mode-md;
 }
 
 /* Notifications stay over the tree panel on this screen: the
