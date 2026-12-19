@@ -3,8 +3,8 @@ from typing import Literal
 from textual.actions import SkipAction
 from textual.app import ComposeResult
 from textual.binding import Binding
-from textual.containers import Container, Vertical
-from textual.events import Blur, DescendantFocus, Focus, Key
+from textual.containers import Center, Container, Vertical
+from textual.events import Blur, DescendantFocus, Focus, Key, Resize
 from textual.message import Message
 from textual.screen import Screen
 from textual.widget import Widget
@@ -12,6 +12,7 @@ from textual.widgets import Input, OptionList, Static, TextArea
 from textual.widgets.option_list import Option, OptionDoesNotExist
 from textual.widgets.text_area import Selection
 
+from vimdiomas.tui.screens.banner import BANNER_HEIGHT, BANNER_WIDTH, Banner
 from vimdiomas.tui.screens.base import MenuLegend, VimOptionList, literal
 from vimdiomas.tui.vim import SPECIAL_KEYS, NormalMode, Step
 
@@ -507,7 +508,7 @@ class Panel(_ScrollsFocusIntoView, Vertical):
 
     `can_focus = True`: a panel with no enabled content (Entry's form with
     no target selected) still needs somewhere to rest focus. The `panel`
-    CSS class carries the accent/dim border in `app.tcss` — accent while
+    CSS class carries the green/dim border in `app.tcss` — green while
     the panel or anything inside it has focus (`:focus, :focus-within`),
     dim otherwise.
 
@@ -578,7 +579,7 @@ class Backpanel(_ScrollsFocusIntoView, Container):
     panel, reached by `esc` from a panel and nowhere further up: `esc` on the
     backpanel itself is a no-op, deliberately swallowing the key rather than
     letting it bubble to the screen. Bordered (`.backpanel` in `app.tcss`)
-    with a border that's **always accent, regardless of focus**:
+    with a border that's **always green, regardless of focus**:
     unlike `Panel`, the backpanel is the
     one place where a focus change produced no visible change of its own,
     since every panel going dim already shows that focus left them. `H`/
@@ -811,7 +812,7 @@ class MenuScreen(PanelScreen):
     look moves together from one place, the same rationale as `VimTree` for
     tree styling — the `backpanel-flat` CSS class carries this screen's
     layout (`app.tcss`); the border itself is just `Backpanel`'s own
-    always-accent one, nothing extra needed for a flat menu. The list
+    always-green one, nothing extra needed for a flat menu. The list
     itself has no border of its own (the backpanel's own
     border is enough, unlike Browse's results list, which keeps one).
 
@@ -828,8 +829,12 @@ class MenuScreen(PanelScreen):
     `MenuLegend` showing the highlighted option's description. The legend
     is always two lines tall, so moving the cursor never shifts the menu.
 
-    A subclass implements `menu_options()` instead of `compose()`.
+    A subclass implements `menu_options()` instead of `compose()`. One that
+    sets `SHOW_BANNER` gets the app's name in large letters over the menu,
+    for as long as the window has room for both.
     """
+
+    SHOW_BANNER = False
 
     BINDINGS = [
         Binding("tab", "nothing", "Nothing", show=False),
@@ -853,8 +858,31 @@ class MenuScreen(PanelScreen):
                         f"{type(self).__name__}.menu_options() must return "
                         f"MenuOptions (with a description), got {option!r}"
                     )
-            yield VimOptionList(*options)
-            yield MenuLegend(id="menu-legend")
+            # Each in its own row: the backpanel centers its children as one
+            # block, which would line the menu up with the banner's left edge.
+            if self.SHOW_BANNER:
+                with Center():
+                    yield Banner()
+            with Center():
+                yield VimOptionList(*options)
+            with Center():
+                yield MenuLegend(id="menu-legend")
+
+    def on_resize(self, event: Resize) -> None:
+        self._fit_banner()
+
+    def _fit_banner(self) -> None:
+        """Show the banner only if the whole menu still fits under it."""
+        if not self.SHOW_BANNER:
+            return
+        border = 2
+        # Around the content: the banner's margin (2), the list's padding
+        # (2), and the legend with its margin (3).
+        menu_height = self.query_one(VimOptionList).option_count + 7
+        self.query_one(Banner).display = (
+            self.size.width >= BANNER_WIDTH + border
+            and self.size.height >= BANNER_HEIGHT + menu_height + border
+        )
 
     def on_mount(self) -> None:
         super().on_mount()
@@ -880,6 +908,7 @@ class MenuScreen(PanelScreen):
         highlighted = option_list.highlighted_option
         option_list.clear_options()
         option_list.add_options(options)
+        self._fit_banner()
         if not options:
             self.query_one(MenuLegend).update("")
             return

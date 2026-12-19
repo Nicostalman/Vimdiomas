@@ -11,7 +11,7 @@ from pathlib import Path
 
 from rich.text import Text
 from textual import on
-from textual.app import App, ComposeResult
+from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.widgets import Button, Checkbox, Input, Static
 
@@ -19,6 +19,7 @@ from vimdiomas import doctor, install, installer, platform
 from vimdiomas.config import Config, LanguageConfig, save_config, validate_tree_root
 from vimdiomas.languages import LANGUAGES
 from vimdiomas.store import ensure_tree
+from vimdiomas.tui.palette import FAILED, OK, WARNING, ThemedApp
 from vimdiomas.tui.screens.base import ConfirmDialog, FooterHint, literal
 from vimdiomas.tui.screens.dependencies import ensure_dependencies
 from vimdiomas.tui.screens.input_methods import (
@@ -90,9 +91,9 @@ def _checks_text(checks: list[doctor.Check]) -> Text:
         label = doctor.label(check)
         text.append(f"[{label:>{label_width}}] {check.name:<{width}} ", style="dim")
         if check.ok:
-            text.append("ok", style="green")
+            text.append("ok", style=OK)
         else:
-            text.append("missing", style="red")
+            text.append("missing", style=FAILED)
             if check.detail:
                 for line in textwrap.wrap(
                     check.detail,
@@ -100,7 +101,7 @@ def _checks_text(checks: list[doctor.Check]) -> Text:
                     initial_indent=DETAIL_INDENT,
                     subsequent_indent=DETAIL_INDENT,
                 ):
-                    text.append(f"\n{line}", style="red")
+                    text.append(f"\n{line}", style=FAILED)
     return text
 
 
@@ -146,10 +147,10 @@ def _path_report(status: install.LinkStatus) -> Text:
     link = _tilde(status.link_path)
 
     if state is install.LinkState.ALREADY_LINKED:
-        text.append("already linked  ", style="green")
+        text.append("already linked  ", style=OK)
         text.append(link, style="dim")
     elif state is install.LinkState.OCCUPIED:
-        text.append("in the way  ", style="red")
+        text.append("in the way  ", style=FAILED)
         text.append(f"{link}\n", style="dim")
         text.append(
             "Something else is already there, so it will be left alone.\n",
@@ -158,7 +159,7 @@ def _path_report(status: install.LinkStatus) -> Text:
         text.append("To replace it yourself:\n", style="dim")
         text.append(f"  ln -sf {_tilde(status.target)} {_tilde(status.link_path)}")
     else:
-        text.append("will link  ", style="green")
+        text.append("will link  ", style=OK)
         text.append(f"{link}\n", style="dim")
         text.append("  -> ", style="dim")
         text.append(_tilde(status.target), style="dim")
@@ -186,7 +187,7 @@ def _path_note(bin_dir: Path) -> Text:
         text.append("Open a new terminal to pick it up.", style="dim")
         return text
 
-    text.append(f"{_tilde(bin_dir)} isn't on your PATH yet.\n", style="yellow")
+    text.append(f"{_tilde(bin_dir)} isn't on your PATH yet.\n", style=WARNING)
     text.append(f"Finish will add this line to {_tilde(config_path)}:\n", style="dim")
     text.append(f"  {install.path_export_line(bin_dir)}")
     return text
@@ -758,7 +759,7 @@ class PathScreen(_WizardStep):
         return config
 
 
-class WizardApp(App[Config | None]):
+class WizardApp(ThemedApp[Config | None]):
     """Runs the steps above and exits with the assembled `Config`, or `None`
     if quit before the last step (nothing is written on abort).
 
@@ -766,8 +767,6 @@ class WizardApp(App[Config | None]):
     with `q` and forwards again re-shows what was chosen — the screens
     themselves are pushed and popped, and don't survive the trip.
     """
-
-    CSS_PATH = Path(__file__).parent.parent / "app.tcss"
 
     def __init__(self) -> None:
         super().__init__()

@@ -5,6 +5,7 @@ import pytest
 
 from vimdiomas.config import Config, LanguageConfig, load_config
 from vimdiomas.platform import CJK_FONT_NAME, InputSource
+from vimdiomas.tui.palette import FAILED, OK
 from vimdiomas.tui.screens.input_methods import (
     LANGUAGE_FIELD_ID,
     NO_SOURCES_MESSAGE,
@@ -158,7 +159,7 @@ def test_checks_text_wraps_a_long_detail_inside_the_panel():
     assert all(line.startswith("  ") for line in lines[1:])
     assert " ".join(line.strip() for line in lines[1:]) == detail
     detail_start = text.plain.index("\n") + 1
-    assert all(span.style == "red" for span in text.spans if span.start >= detail_start)
+    assert all(span.style == FAILED for span in text.spans if span.start >= detail_start)
 
 
 def test_checks_text_shows_no_detail_for_an_ok_check():
@@ -200,7 +201,7 @@ def test_checks_text_colors_ok_green_and_failing_red():
 
     for check in checks:
         status = "ok" if check.ok else "missing"
-        expected_style = "green" if check.ok else "red"
+        expected_style = OK if check.ok else FAILED
         assert _style_at(status) == expected_style
 
 

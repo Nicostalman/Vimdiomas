@@ -4,7 +4,7 @@
 
 Use these words, with the user and in the code:
 
-- **Panel** (*panel*): whatever can be framed in orange. The Tree screen has
+- **Panel** (*panel*): whatever can be framed in green. The Tree screen has
   three: the one at the back (`Backpanel`), the left one with the tree and the
   right one with the form or the preview (`Panel`).
 - **Menu** (*menú*): a list of options to choose from, such as Tree / Browse /
@@ -22,6 +22,11 @@ Two rules follow from them:
   directory belongs to modes 2 and 3 only.
 - A legend lists only the keys of its own window, one per line. Keys that work
   everywhere go in Settings › Navigation (`NAVIGATION_KEYS`).
+
+## Colours
+
+Every colour is set in `src/vimdiomas/tui/palette.py`. `app.tcss` and the
+screens only name them; an app that loads `app.tcss` extends `ThemedApp`.
 
 ## Tests
 

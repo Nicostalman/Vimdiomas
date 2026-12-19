@@ -17,6 +17,7 @@ from vimdiomas.compile import compile_file, failure_message, notebook_path_for
 from vimdiomas.languages import LanguageKind
 from vimdiomas.platform import open_file
 from vimdiomas.store import DirNode, FileNode
+from vimdiomas.tui.palette import ACCENT, MODE_MD, MODE_PDF
 
 
 def literal(text: str) -> Text:
@@ -287,9 +288,9 @@ class KeyLegend(FooterHint):
 # The Tree screen's modes, each with the key that enters it and its colour.
 Mode = Literal["vocabulary", "pdf", "md"]
 MODES: list[tuple[str, Mode, str, str]] = [
-    ("1", "vocabulary", "Vocabulary", "$accent"),
-    ("2", "pdf", "PDF", "red"),
-    ("3", "md", "MD", "blue"),
+    ("1", "vocabulary", "Vocabulary", ACCENT),
+    ("2", "pdf", "PDF", MODE_PDF),
+    ("3", "md", "MD", MODE_MD),
 ]
 
 
