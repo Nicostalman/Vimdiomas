@@ -9,6 +9,7 @@ from vimdiomas.models import (
     KeptLine,
     Warning,
     split_category_heading,
+    subtitle_text,
 )
 from vimdiomas.pinyin import grammar_syllables, is_hanzi, is_syllable
 
@@ -55,7 +56,8 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
     heading a vocabulary one. Inside a grammar category, a line that is not an
     entry row, a note or a heading (it doesn't start with `#`) is an
     `Explanation`: consecutive such lines are one paragraph, joined with a
-    space, and a blank line or an entry row ends it. Anywhere else the same
+    space, and a blank line or an entry row ends it; one that starts with `*`
+    is a subtitle, a paragraph by itself. Anywhere else the same
     line is an unrecognized line. A grammar row with no translation is also
     read without its final tab (`_is_trimmed_structure`).
 
@@ -262,8 +264,12 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
         ):
             # Prose in a grammar category. A line right after another one is
             # the same paragraph, hard-wrapped by hand; one right after an
-            # entry row starts a new paragraph.
-            if last_explanation is not None:
+            # entry row starts a new paragraph. A subtitle is always one line.
+            if (
+                last_explanation is not None
+                and subtitle_text(stripped) is None
+                and subtitle_text(last_explanation.text) is None
+            ):
                 last_explanation.text += " " + stripped
             else:
                 last_explanation = Explanation(stripped)

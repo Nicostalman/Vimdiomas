@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Deck, Entry, Explanation, Warning
+from vimdiomas.models import Deck, Entry, Explanation, Warning, subtitle_text
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
     annotate_hanzi,
@@ -359,12 +359,15 @@ def _render_grammar_items(
 def _render_explanation(
     explanation: Explanation, kind: LanguageKind, unsupported: list[str] | None = None
 ) -> str:
-    """One explanation, as a paragraph of body text. In a language with a
-    reading, its hanzi are followed by their pinyin."""
-    text = _curl_quotes(explanation.text)
+    """One explanation, as a paragraph of body text or, if it is a subtitle,
+    as one. In a language with a reading, its hanzi are followed by their
+    pinyin."""
+    subtitle = subtitle_text(explanation.text)
+    command = "GrammarExplanation" if subtitle is None else "GrammarSubtitle"
+    text = _curl_quotes(explanation.text if subtitle is None else subtitle)
     if kind.has_reading:
         text = annotate_hanzi(text, unsupported=unsupported)
-    return f"\\GrammarExplanation{{{_escape(text)}}}"
+    return f"\\{command}{{{_escape(text)}}}"
 
 
 def render_markdown(

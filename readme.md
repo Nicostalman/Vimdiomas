@@ -48,6 +48,8 @@ One file can hold both. The PDF prints the vocabulary first and the grammar afte
 
 In mode 1, a grammar category has an explanation box above the word, reading and translation fields. Create adds whatever you filled in to the end of the category: the explanation, the entry, or both, explanation first. A blank line in the box starts a new paragraph.
 
+To divide a category into parts, start a line of the explanation with `*`, as in `* 象形字 - pictographs`. It prints as a subtitle: behind a bullet, larger and in bold. The line after it starts a new paragraph, with no blank line needed.
+
 The explanation box has vim's two basic modes. You start in insert mode; Esc goes to normal mode, and Esc again leaves the box. Normal mode has:
 
 - moving: `h j k l`, `w b e`, `0 ^ $`, `gg G`

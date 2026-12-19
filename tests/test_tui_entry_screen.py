@@ -1362,6 +1362,8 @@ async def test_a_grammar_reading_still_needs_a_syllable_per_hanzi(grammar_tree):
         ("one\n\ntwo", ["one", "two"]),
         ("one\n  \n\n\ntwo\nthree\n", ["one", "two three"]),
         ("a\tb", ["a b"]),
+        ("one\n* sub\ntwo\nthree\n*other", ["one", "* sub", "two three", "*other"]),
+        ("* sub\n*\ntwo", ["* sub", "* two"]),
     ],
 )
 def test_explanation_paragraphs(text, paragraphs):

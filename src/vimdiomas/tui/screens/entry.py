@@ -25,6 +25,7 @@ from vimdiomas.models import (
     Explanation,
     explanation_problem,
     ordered_categories,
+    subtitle_text,
 )
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
@@ -491,11 +492,17 @@ def explanation_paragraphs(text: str) -> list[str]:
     """The explanations the explanation field's `text` holds: one per
     paragraph, a blank line separating two. A single line break inside a
     paragraph is a space, and so is a tab, which would make the line read
-    back as an entry row."""
+    back as an entry row. A line starting with `*` is a subtitle, always an
+    explanation of its own."""
     paragraphs: list[str] = []
     current: list[str] = []
     for line in text.replace("\t", " ").splitlines() + [""]:
-        if line.strip():
+        if subtitle_text(line) is not None:
+            if current:
+                paragraphs.append(" ".join(current))
+                current = []
+            paragraphs.append(line.strip())
+        elif line.strip():
             current.append(line.strip())
         elif current:
             paragraphs.append(" ".join(current))
@@ -545,7 +552,7 @@ class EntryView(Horizontal):
             yield SelectField(
                 "Type", CATEGORY_TYPES, value=DEFAULT_CATEGORY_TYPE, id="category-type"
             )
-            yield ExplanationField(placeholder="Explanation", id="explanation")
+            yield ExplanationField(placeholder="Explanation (start a line with * for a subtitle)", id="explanation")
             yield ClickToggle("Structure", id="structure")
             kind = self.config.kind
             yield WordInput(placeholder=kind.word_label, id="word")
