@@ -1,5 +1,5 @@
-"""Discovery and search over a deck tree: walk(), tag_index(), fuzzy(),
-search_content(), and what a name in it may be: validate_name()."""
+"""Discovery and search over a deck tree: walk(), fuzzy(), search_content(),
+and what a name in it may be: validate_name()."""
 
 import os
 import re
@@ -150,46 +150,6 @@ def _iter_md_paths(root: Path) -> Iterator[Path]:
     yield from files
 
 
-@dataclass
-class TagCache:
-    mtimes: dict[Path, float] = field(default_factory=dict)
-    tags: dict[Path, list[str]] = field(default_factory=dict)
-
-    def files_for(self, tag: str) -> set[Path]:
-        return {path for path, file_tags in self.tags.items() if tag in file_tags}
-
-
-def tag_index(root: Path, cache: TagCache | None = None, *, kind: LanguageKind) -> TagCache:
-    """Map tags to the files carrying them, reusing `cache` for unchanged files.
-    Tags do not depend on `kind`; it is taken so every `parse` call has one
-    signature, and so the warnings Browse will surface are not
-    bogus ones for every row of an alphabetical file."""
-    cache = cache or TagCache()
-    new_mtimes: dict[Path, float] = {}
-    new_tags: dict[Path, list[str]] = {}
-
-    for path in root.rglob("*.md"):
-        try:
-            mtime = path.stat().st_mtime
-        except OSError:
-            continue
-        if cache.mtimes.get(path) == mtime and path in cache.tags:
-            new_mtimes[path] = mtime
-            new_tags[path] = cache.tags[path]
-            continue
-        # A file that can't be read is left out of the cache, not cached as
-        # tagless: it is retried on the next call and indexed once fixed.
-        try:
-            text = read_source(path)
-        except SourceReadError:
-            continue
-        deck, _ = parse(text, path.stem, kind=kind)
-        new_mtimes[path] = mtime
-        new_tags[path] = deck.tags
-
-    return TagCache(mtimes=new_mtimes, tags=new_tags)
-
-
 _WORD_BOUNDARY_RE = re.compile(r"(?:^|[\s_-])(\w)")
 
 
@@ -295,8 +255,8 @@ class ContentHit:
 @dataclass
 class ContentIndex:
     """`path -> (mtime, Deck)` for every `.md` under a tree root, parsed
-    lazily and re-parsed only when a file's mtime changes (M3, like
-    `TagCache`). One instance lives on `BrowseScreen`; nothing is persisted.
+    lazily and re-parsed only when a file's mtime changes. One
+    instance lives on `BrowseScreen`; nothing is persisted.
     """
 
     entries: dict[Path, tuple[float, Deck]] = field(default_factory=dict)
@@ -344,15 +304,13 @@ def search_content(
     *,
     tree_root: Path,
     kind: LanguageKind,
-    tagged: set[Path] | None = None,
 ) -> list[ContentHit]:
     """Every hit for `query` across `index`'s decks, in tree order:
     a file's categories and entries,
     uncategorized entries first. A grammar category's explanations are
     not searched. A blank (or whitespace-only)
     query has no hits — the empty-query hint is the caller's job, not
-    this function's. `tagged`, when given, limits hits to those files
-    (uncompiled ones included — content mode searches sources)."""
+    this function's."""
     query = query.strip()
     if not query:
         return []
@@ -361,8 +319,6 @@ def search_content(
 
     hits: list[ContentHit] = []
     for path, (_, deck) in index.entries.items():
-        if tagged is not None and path not in tagged:
-            continue
         file_label = str(path.relative_to(tree_root).with_suffix(""))
 
         def add_entry(entry, category: str | None, *, grammar: bool = False) -> None:

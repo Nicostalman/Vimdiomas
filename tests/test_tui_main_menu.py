@@ -116,7 +116,7 @@ async def test_notebook_menu_legend_follows_the_highlight(config):
 
     expected = [
         "Add words and grammar, and look at your files and change them.",
-        "Fuzzy-find a file by name, or filter by tag.",
+        "Search entries and categories, or find a file by name.",
         "Rebuild the PDFs of files changed since their last compile.",
     ]
     app = VimdiomasApp(config)
