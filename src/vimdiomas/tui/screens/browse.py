@@ -369,11 +369,14 @@ class BrowseScreen(PanelScreen):
         results.clear_options()
         if hits:
             width = self._results_content_width()
-            for index, hit in enumerate(hits):
-                row = format_row(
+            rows = (
+                format_row(
                     hit_fields(hit, self.kind), hit_location(hit), width, style=hit_style(hit)
                 )
-                results.add_option(Option(row, id=str(index)))
+                for hit in hits
+            )
+            # All at once: one by one, the list lays itself out for each.
+            results.add_options(Option(row, id=str(index)) for index, row in enumerate(rows))
             results.action_first()
 
         self._set_empty_state(not hits, EMPTY_MESSAGE)

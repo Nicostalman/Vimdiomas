@@ -1,8 +1,9 @@
 import os
 import shutil
+import stat
 import subprocess
 import uuid
-from dataclasses import dataclass, field
+from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
 from typing import Callable, Literal
@@ -49,6 +50,7 @@ from vimdiomas.tui.screens.base import (
 from vimdiomas.tui.screens.flashcards import FlashcardsMenuScreen, count_text
 from vimdiomas.tui.screens.image import TerminalImage
 from vimdiomas.tui.screens.panels import Panel
+from vimdiomas.writer import write_beside
 
 NodeKind = Literal["dir", "file"]
 
@@ -109,41 +111,84 @@ class NodeData:
     warnings: list[Warning] = field(default_factory=list)
 
 
+# What tells one file from another that later takes its path: its device and
+# inode, and when it was written, because some filesystems hand a freed inode
+# to the next file made. `None` for a directory, whose time changes with what
+# is in it.
+Stamp = tuple[int, int, int | None]
+
+
+def _stamp(path: Path) -> Stamp | None:
+    """`path`'s stamp, or `None` if there is nothing there to read."""
+    try:
+        found = path.lstat()
+    except OSError:
+        return None
+    written = None if stat.S_ISDIR(found.st_mode) else found.st_mtime_ns
+    return (found.st_dev, found.st_ino, written)
+
+
+def _stamps(data: NodeData) -> dict[Path, Stamp]:
+    """The stamp of everything that goes when `data` does: a file and its PDF,
+    or a directory and whatever is in it, the notebook's or not."""
+    paths = [data.path]
+    if data.kind == "file":
+        paths.append(notebook_path_for(data.path))
+    else:
+        for parent, dirs, files in os.walk(data.path):
+            paths.extend(Path(parent, name) for name in dirs + files)
+    stamps = {path: _stamp(path) for path in paths}
+    return {path: stamp for path, stamp in stamps.items() if stamp is not None}
+
+
 @dataclass
 class PendingDelete:
-    """A deletion marked in this screen but not yet committed to disk.
+    """A deletion asked for in this screen but not yet committed to disk.
 
-    Carries the target's filesystem identity as well as its path. A path is not
-    a durable name for a file: between marking and committing, the path can be
-    renamed out from under the deletion, or re-created holding something else
-    entirely. `on_unmount` re-stats the path and only removes what still has
-    this identity, so the file that goes is the one the user actually marked.
+    Carries the stamp of everything it would remove as well as the path. A
+    path is not a durable name for a file: between asking and committing, the
+    path can be renamed out from under the deletion, or re-created holding
+    something else entirely, and a directory can be given new files.
+    `on_unmount` reads the stamps again and only removes what still has its
+    own, so what goes is what the user was asked about.
     """
 
     data: NodeData
-    dev: int
-    ino: int
+    stamps: dict[Path, Stamp]
 
     @classmethod
     def of(cls, data: NodeData) -> "PendingDelete | None":
-        """`data` with its identity captured now, or `None` if it can't be
-        stat'd — in which case there is nothing to mark."""
-        try:
-            stat = os.stat(data.path)
-        except OSError:
-            return None
-        return cls(data=data, dev=stat.st_dev, ino=stat.st_ino)
+        """`data` as it is on disk now, or `None` if it can't be read — in
+        which case there is nothing to delete."""
+        stamps = _stamps(data)
+        # A copy: `remap` changes the path, and `data` is the tree's.
+        return cls(data=replace(data), stamps=stamps) if data.path in stamps else None
 
     @property
     def path(self) -> Path:
         return self.data.path
 
-    def still_the_same_file(self) -> bool:
-        try:
-            stat = os.stat(self.path)
-        except OSError:
-            return False
-        return (stat.st_dev, stat.st_ino) == (self.dev, self.ino)
+    @property
+    def file_count(self) -> int:
+        return sum(1 for *_, written in self.stamps.values() if written is not None)
+
+    def changed(self) -> set[Path]:
+        """What is there now that wasn't when the deletion was asked for: new,
+        replaced or written again. What has gone since doesn't count."""
+        return {
+            path for path, stamp in _stamps(self.data).items() if self.stamps.get(path) != stamp
+        }
+
+    def recompiled(self, pdf_path: Path) -> None:
+        """The app itself has just written `pdf_path`: if it goes with this
+        deletion, the new one goes too."""
+        if self.data.kind == "file":
+            included = pdf_path == notebook_path_for(self.path)
+        else:
+            included = self.path in pdf_path.parents
+        stamp = _stamp(pdf_path)
+        if included and stamp is not None:
+            self.stamps[pdf_path] = stamp
 
     def remap(self, old_root: Path, new_root: Path) -> None:
         """Move this pending path along with a rename of `old_root`.
@@ -153,6 +198,10 @@ class PendingDelete:
         believe happened.
         """
         self.data.path = path_after_rename(self.path, old_root, new_root)
+        self.stamps = {
+            path_after_rename(path, old_root, new_root): stamp
+            for path, stamp in self.stamps.items()
+        }
 
 
 class InspectTree(NoShiftArrowsTree[NodeData]):
@@ -280,6 +329,8 @@ class InspectView(Horizontal):
         # tree immediately, undoable with `u`, and only actually removed from
         # disk when the screen is unmounted (see `on_unmount`).
         self._pending_deletes: list[PendingDelete] = []
+        # The one a dialog is asking about.
+        self._asked_delete: PendingDelete | None = None
         # What was done to the files since mode 1 last asked.
         self._changed = False
         self._renames: list[tuple[Path, Path]] = []
@@ -382,6 +433,9 @@ class InspectView(Horizontal):
     def source_compiled(self, source_path: Path) -> None:
         """A background compile of `source_path` ended: if its page is the
         one on show, show the new one. With a dialog open, its closing does."""
+        for pending in [*self._pending_deletes, self._asked_delete]:
+            if pending is not None:
+                pending.recompiled(notebook_path_for(source_path))
         if self._is_on_top() and source_path == self.current_file():
             self._update_preview(self._cursor_data())
 
@@ -406,27 +460,44 @@ class InspectView(Horizontal):
         if previews:
             previews.first().clear_image()
         for pending in self._pending_deletes:
-            if not pending.path.exists():
-                # Already gone — nothing to do and nothing to report.
-                continue
-            if not pending.still_the_same_file():
-                # Something else stands at this path now. Not deleting is
-                # always the recoverable direction. The notification is the
-                # app's, not this screen's: the screen is leaving.
-                self.app.notify(
-                    f"{pending.path.name} changed since it was deleted — left alone.",
-                    severity="warning",
-                    markup=False,
-                )
-                continue
-            if pending.data.kind == "dir":
-                shutil.rmtree(pending.path)
-            else:
-                pending.path.unlink()
-                pdf_path = notebook_path_for(pending.path)
-                if pdf_path.exists():
-                    pdf_path.unlink()
+            try:
+                self._commit_delete(pending)
+            except OSError as exc:
+                # The others still go.
+                self._report_os_error(f"Could not delete {pending.path.name}", exc)
         self._pending_deletes.clear()
+
+    def _commit_delete(self, pending: PendingDelete) -> None:
+        """Remove from disk what `pending` was asked for, and nothing else."""
+        if not pending.path.exists():
+            # Already gone — nothing to do and nothing to report.
+            return
+        changed = pending.changed()
+        if pending.data.kind == "dir":
+            if changed:
+                self._notify_left_alone(pending.path)
+            else:
+                shutil.rmtree(pending.path)
+            return
+        if pending.path in changed:
+            self._notify_left_alone(pending.path)
+            return
+        pending.path.unlink()
+        pdf_path = notebook_path_for(pending.path)
+        if pdf_path in changed:
+            self._notify_left_alone(pdf_path)
+        else:
+            pdf_path.unlink(missing_ok=True)
+
+    def _notify_left_alone(self, path: Path) -> None:
+        """Something else stands at `path` now, or in it. Not deleting is
+        always the recoverable direction. The notification is the app's, not
+        this screen's: the screen is leaving."""
+        self.app.notify(
+            f"{path.name} changed since it was deleted — left alone.",
+            severity="warning",
+            markup=False,
+        )
 
     def _rebuild_tree(self, select_path: Path | None = None) -> None:
         tree = self.query_one("#inspect-tree", InspectTree)
@@ -674,30 +745,39 @@ class InspectView(Horizontal):
             return
 
         data = node.data
+        # Read before asking, so that what goes is what the dialog names.
+        pending = PendingDelete.of(data)
+        if pending is None:
+            self._notify_not_deleted(f"Could not read {data.path.name}")
+            return
         if data.kind == "dir":
-            file_count = sum(1 for _ in data.path.rglob("*.md"))
-            noun = "file" if file_count == 1 else "files"
-            message = f"Delete {data.path.name}/ and its {file_count} {noun}?"
+            count = pending.file_count
+            noun = "file" if count == 1 else "files"
+            message = f"Delete {data.path.name}/ and its {count} {noun}?"
         else:
             message = f"Delete {data.path.name}?"
 
         def _handle(confirmed: bool | None) -> None:
+            self._asked_delete = None
             if not confirmed:
                 return
-            pending = PendingDelete.of(data)
-            if pending is None:
-                self.app.notify(
-                    f"Could not read {data.path.name} — not deleted.",
-                    severity="error",
-                    markup=False,
-                )
+            if not pending.path.exists():
+                self._notify_not_deleted(f"Could not read {data.path.name}")
+                return
+            if pending.changed():
+                self._notify_not_deleted(f"{data.path.name} has just changed")
+                self._rebuild_tree(select_path=data.path)
                 return
             self._pending_deletes.append(pending)
             self._changed = True
             self._rebuild_tree()
             self.app.notify(f"Deleted {data.path.name}. Press u to undo.", markup=False)
 
+        self._asked_delete = pending
         self.app.push_screen(ConfirmDialog(message), _handle)
+
+    def _notify_not_deleted(self, why: str) -> None:
+        self.app.notify(f"{why} — not deleted.", severity="error", markup=False)
 
     def action_undo(self) -> None:
         if not self._pending_deletes:
@@ -767,25 +847,37 @@ class InspectView(Horizontal):
 
         had_pdf = old_pdf.exists()
 
-        # Move first, retitle after: a rename that fails must leave the header
-        # matching the filename the file still has.
+        # The new title goes into a copy, whole before anything is renamed: a
+        # write that fails leaves the file as it was, name and header both.
         old_path = data.path
-        move(old_path, new_md)
-        self._follow_rename(old_path, new_md)
+        retitled, unreadable = None, None
         try:
-            retitled = _retitle(read_source(new_md), new_name)
+            retitled = write_beside(_retitle(read_source(old_path), new_name), new_md)
         except SourceReadError as exc:
+            unreadable = exc
+        try:
+            if retitled is not None:
+                shutil.copymode(old_path, retitled)
+            move(old_path, new_md)
+            self._follow_rename(old_path, new_md)
+            if retitled is not None:
+                os.replace(retitled, new_md)
+        except OSError:
+            if retitled is not None:
+                retitled.unlink(missing_ok=True)
+            raise
+
+        if unreadable is not None:
             # The file is renamed; its title can't be rewritten, and a
             # recompile could only fail the same way.
             if had_pdf:
                 old_pdf.unlink()
             self.app.notify(
-                f"{new_name} was renamed, but its title was left as it is: {exc}",
+                f"{new_name} was renamed, but its title was left as it is: {unreadable}",
                 severity="warning",
                 markup=False,
             )
             return
-        new_md.write_text(retitled, encoding="utf-8")
 
         if had_pdf:
             old_pdf.unlink()

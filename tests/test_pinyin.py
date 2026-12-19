@@ -312,6 +312,31 @@ def test_normalise(typed, stored):
     assert normalise(typed) == stored
 
 
+# Where a syllable ends, when the letters alone allow more than one split.
+AMBIGUOUS = [
+    ("严格", "yángé", "yan2ge2"),
+    ("企鹅", "qǐé", "qi3e2"),
+    ("反感", "fǎngǎn", "fan3gan3"),
+    ("方案", "fāngàn", "fang1an4"),
+    ("平安", "píngān", "ping2an1"),
+    ("西安", "xīān", "xi1an1"),
+    # Not the first reading of 長, but one it has.
+    ("長安", "zhǎngān", "zhang3an1"),
+    ("西安/方案", "xīān/fāngàn", "xi1an1/fang1an4"),
+]
+
+
+@pytest.mark.parametrize("word, typed, stored", AMBIGUOUS)
+def test_the_word_says_where_a_syllable_ends(word, typed, stored):
+    assert normalise(typed, word) == stored
+    assert normalise_grammar(word, typed) == stored
+
+
+@pytest.mark.parametrize("typed, stored", [("yángé", "yan2ge2"), ("qǐé", "qi3e2")])
+def test_a_split_without_the_word_follows_the_tones_and_the_spelling(typed, stored):
+    assert normalise(typed) == stored
+
+
 @pytest.mark.parametrize(
     "typed",
     [

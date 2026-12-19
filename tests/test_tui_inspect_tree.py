@@ -421,6 +421,7 @@ async def test_delete_nonempty_directory_confirmed_hides_everything(source_tree)
 
 
 async def test_delete_directory_confirmation_names_file_count(source_tree):
+    (source_tree / "Vocabulary" / "dictation.txt").write_text("mine", encoding="utf-8")
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
@@ -433,7 +434,8 @@ async def test_delete_directory_confirmation_names_file_count(source_tree):
 
         dialog = pilot.app.screen
         assert isinstance(dialog, ConfirmDialog)
-        assert "2" in dialog.message
+        # Every file, the PDF and what isn't the notebook's too.
+        assert dialog.message == "Delete Vocabulary/ and its 4 files?"
         await pilot.press("n")
 
 
@@ -915,6 +917,139 @@ async def test_a_file_deleted_externally_is_dropped_silently(source_tree, monkey
         assert notifications == []
 
 
+def _warnings(pilot):
+    return [n.message for n in pilot.app._notifications if n.severity == "warning"]
+
+
+def _replace(path: Path) -> None:
+    """Another file at `path`, as an editor or a sync would leave it."""
+    other = path.with_name("other")
+    other.write_bytes(b"another file")
+    other.replace(path)
+
+
+async def test_a_directory_given_a_new_file_is_left_alone(source_tree):
+    vocab = source_tree / "Vocabulary"
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, "Vocabulary", kind="dir")
+        await pilot.pause()
+        await _delete(pilot)
+        (vocab / "new.md").write_text("# new\n", encoding="utf-8")
+
+        pilot.app.pop_screen()
+        await pilot.pause()
+
+        assert {p.name for p in vocab.iterdir()} == {"Food.md", "Food.pdf", "NoPdf.md", "new.md"}
+        assert _warnings(pilot) == ["Vocabulary changed since it was deleted — left alone."]
+
+
+async def test_a_directory_goes_after_a_file_in_it_was_deleted_first(source_tree):
+    """Both deletions are committed on leaving, the file's first: what it
+    takes out of the directory is no reason to leave the directory."""
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, "Food")
+        await pilot.pause()
+        await _delete(pilot)
+        _select(tree, "Vocabulary", kind="dir")
+        await pilot.pause()
+        await _delete(pilot)
+
+        pilot.app.pop_screen()
+        await pilot.pause()
+        assert not (source_tree / "Vocabulary").exists()
+
+
+@pytest.mark.parametrize("name", ["Food.md", "Food.pdf"])
+async def test_a_file_replaced_while_the_dialog_is_open_is_not_deleted(source_tree, name):
+    path = source_tree / "Vocabulary" / name
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, "Food")
+        await pilot.pause()
+        await pilot.press("d")
+        await pilot.pause()
+        _replace(path)
+        await pilot.press("y")
+        await pilot.pause()
+
+        assert _errors(pilot) == ["Food.md has just changed — not deleted."]
+        pilot.app.pop_screen()
+        await pilot.pause()
+        assert (source_tree / "Vocabulary" / "Food.md").exists()
+        assert path.read_bytes() == b"another file"
+
+
+async def test_a_pdf_replaced_after_confirming_is_left_alone(source_tree):
+    pdf = source_tree / "Vocabulary" / "Food.pdf"
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, "Food")
+        await pilot.pause()
+        await _delete(pilot)
+        _replace(pdf)
+
+        pilot.app.pop_screen()
+        await pilot.pause()
+
+        assert not pdf.with_suffix(".md").exists()
+        assert pdf.read_bytes() == b"another file"
+        assert _warnings(pilot) == ["Food.pdf changed since it was deleted — left alone."]
+
+
+async def test_a_deletion_that_fails_on_leaving_is_reported_and_the_rest_go(
+    source_tree, monkeypatch
+):
+    vocab = source_tree / "Vocabulary"
+    real_unlink = Path.unlink
+
+    def _unlink(self, **kwargs):
+        if self.name == "Food.md":
+            raise PermissionError(13, "Permission denied")
+        real_unlink(self, **kwargs)
+
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        for label in ("Food", "NoPdf"):
+            _select(tree, label)
+            await pilot.pause()
+            await _delete(pilot)
+        monkeypatch.setattr(Path, "unlink", _unlink)
+
+        pilot.app.pop_screen()
+        await pilot.pause()
+
+        assert _errors(pilot) == ["Could not delete Food.md: Permission denied."]
+        assert (vocab / "Food.md").exists() and (vocab / "Food.pdf").exists()
+        assert not (vocab / "NoPdf.md").exists()
+
+
+@pytest.mark.parametrize("label, kind", [("Food", "file"), ("Vocabulary", "dir")])
+async def test_a_pdf_the_app_compiles_meanwhile_still_goes(source_tree, label, kind):
+    """A compile asked for before the deletion can end after it: its PDF is
+    the deleted file's own, not a replacement."""
+    vocab = source_tree / "Vocabulary"
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, label, kind)
+        await pilot.pause()
+        await pilot.press("d")
+        await pilot.pause()
+        pilot.app.screen_stack[-2]._compile(vocab / "Food.md")
+        await pilot.app.workers.wait_for_complete()
+        await pilot.press("y")
+        await pilot.pause()
+        pilot.app.screen._compile(vocab / "Food.md")
+        await pilot.app.workers.wait_for_complete()
+
+        pilot.app.pop_screen()
+        await pilot.pause()
+        assert not (vocab / "Food.md").exists()
+        assert not (vocab / "Food.pdf").exists()
+        assert _warnings(pilot) == _errors(pilot) == []
+
+
 async def test_undo_after_a_rename_leaves_everything_in_place(nested_tree):
     """`u` pops the pending list; remapping keeps that list correct rather
     than changing how it is consumed."""
@@ -1165,6 +1300,37 @@ async def test_a_rename_that_fails_at_the_syscall_leaves_the_header(contained_tr
     food = contained_tree / "Vocabulary" / "food.md"
     assert food.read_text(encoding="utf-8") == "# food\n\n字\tzi4\tchar\n"
     assert not (contained_tree / "Vocabulary" / "drinks.md").exists()
+
+
+@pytest.mark.parametrize("failing", ["write", "replace"])
+async def test_a_rename_that_fails_to_write_the_title_keeps_the_notes(
+    contained_tree, monkeypatch, failing
+):
+    """A full disk cuts a write short: the only copy must not be the one cut."""
+    vocab = contained_tree / "Vocabulary"
+    before = (vocab / "food.md").read_text(encoding="utf-8")
+
+    def _full(*args, **kwargs):
+        raise OSError(28, "No space left on device")
+
+    app = _HostApp(contained_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, "food")
+        await pilot.pause()
+        with monkeypatch.context() as patch:
+            if failing == "write":
+                patch.setattr("vimdiomas.tui.screens.inspect.write_beside", _full)
+            else:
+                patch.setattr("vimdiomas.tui.screens.inspect.os.replace", _full)
+            await _prompt(pilot, "r", "drinks")
+
+        assert _errors(pilot) == ["Could not rename food: No space left on device."]
+        # The whole file, under the one name the tree lists it by.
+        name = "food" if failing == "write" else "drinks"
+        assert (vocab / f"{name}.md").read_text(encoding="utf-8") == before
+        assert [n.data.path.stem for n in _find_all(tree.root, "file")] == [name]
+        assert list(vocab.glob(".*")) == []
 
 
 async def test_a_mkdir_that_fails_is_reported(contained_tree, monkeypatch):

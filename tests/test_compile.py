@@ -666,16 +666,19 @@ def test_compile_all_missing_cache_file_is_treated_as_empty(tmp_path, monkeypatc
     assert len(compiled) == 1
 
 
-def test_compile_all_corrupt_cache_file_is_treated_as_empty(tmp_path, monkeypatch):
+@pytest.mark.parametrize(
+    "content", [b"not json{{{", b"\xff", b"null", b"[]", b'{"a.md": 1}', b'{"a.md": null}']
+)
+def test_compile_all_corrupt_cache_file_is_treated_as_empty(tmp_path, monkeypatch, content):
     tree_root = tmp_path / "tree-Chinese"
     _make_source(tree_root)
     compile_module.CACHE_PATH.parent.mkdir(parents=True, exist_ok=True)
-    compile_module.CACHE_PATH.write_text("not json{{{", encoding="utf-8")
-
-    monkeypatch.setattr("vimdiomas.compile.compile_file", lambda src, dst, **kwargs: dst.write_bytes(b"x"))
+    compile_module.CACHE_PATH.write_bytes(content)
 
     compiled = compile_all(tree_root, kind=CHARACTER_PHONETIC).compiled  # no exception
     assert len(compiled) == 1
+    # And a good one takes its place.
+    assert list(compile_module._load_cache()) == [str(path) for path in tree_root.rglob("*.md")]
 
 
 @pytest.mark.integration

@@ -538,10 +538,16 @@ def notebook_path_for(source_path: Path) -> Path:
 
 
 def _load_cache() -> dict[str, str]:
+    """The saved stamps by source path. A cache that can't be read, or isn't
+    that, is as good as none: the files are compiled again."""
     try:
-        return json.loads(CACHE_PATH.read_text(encoding="utf-8"))
-    except (FileNotFoundError, OSError, json.JSONDecodeError):
+        cache = json.loads(CACHE_PATH.read_text(encoding="utf-8"))
+    except (OSError, ValueError):
+        # `ValueError` is both what isn't JSON and what isn't UTF-8.
         return {}
+    if not isinstance(cache, dict) or not all(isinstance(s, str) for s in cache.values()):
+        return {}
+    return cache
 
 
 def _save_cache(cache: dict[str, str]) -> None:
