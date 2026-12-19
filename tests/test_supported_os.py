@@ -130,7 +130,9 @@ def test_supported_system_reaches_the_real_main(monkeypatch):
     _fake_system(monkeypatch, "Darwin")
     calls = []
     monkeypatch.setattr(cli, "main", lambda: calls.append("main"))
+    # Last of all, and not for real: it would freeze the test run's memory.
+    monkeypatch.setattr(entry.gc, "freeze", lambda: calls.append("freeze"))
 
     entry.main()
 
-    assert calls == ["main"]
+    assert calls == ["main", "freeze"]
