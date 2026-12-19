@@ -20,7 +20,8 @@ Two rules follow from them:
 
 - What changes a category belongs to mode 1 only; what changes a file or a
   directory belongs to modes 2 and 3 only. Mode 4 changes nothing.
-- A legend lists only the keys of its own window, one per line. Keys that work
+- A legend lists only the keys of its own window, one per line (a flashcard's
+  two answers are the exception: side by side, like buttons). Keys that work
   everywhere go in Settings › Navigation (`NAVIGATION_KEYS`).
 
 ## Colours

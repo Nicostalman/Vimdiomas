@@ -380,3 +380,17 @@ def test_extend_path_changes_nothing(monkeypatch):
     monkeypatch.setenv("PATH", "/usr/bin")
     linux.extend_path()
     assert os.environ["PATH"] == "/usr/bin"
+
+
+def test_card_fonts_are_the_ones_fontconfig_finds(monkeypatch):
+    linux.card_fonts.cache_clear()
+    _recording_run(monkeypatch, stdout="/fonts/Noto.ttc\n65538")
+    assert linux.card_fonts().cjk == linux.FontFile("/fonts/Noto.ttc", 2)
+    linux.card_fonts.cache_clear()
+
+
+def test_card_fonts_without_fontconfig_is_an_os_error(monkeypatch):
+    linux.card_fonts.cache_clear()
+    monkeypatch.setattr(linux.subprocess, "run", _missing)
+    with pytest.raises(OSError):
+        linux.card_fonts()

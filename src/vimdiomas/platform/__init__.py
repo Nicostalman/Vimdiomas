@@ -8,6 +8,7 @@ only macOS and Arch Linux are supported. Any other system raises
 
 import platform as _platform
 
+from vimdiomas.platform.fonts import CardFonts, FontFile
 from vimdiomas.platform.sources import InputSource
 
 if _platform.system() == "Darwin":
@@ -18,6 +19,7 @@ if _platform.system() == "Darwin":
         DEFAULT_SHELL_CONFIG,
         INPUT_SOURCES_SETTINGS,
         PACKAGE_MANAGER,
+        card_fonts,
         cjk_font_installed,
         extend_path,
         input_switcher,
@@ -38,6 +40,7 @@ elif _platform.system() == "Linux":
         DEFAULT_SHELL_CONFIG,
         INPUT_SOURCES_SETTINGS,
         PACKAGE_MANAGER,
+        card_fonts,
         cjk_font_installed,
         extend_path,
         input_switcher,
@@ -61,10 +64,13 @@ __all__ = [
     "CJK_FONT_NAME",
     "CJK_FONT_PATH",
     "CJK_FONT_URL",
+    "CardFonts",
     "DEFAULT_SHELL_CONFIG",
+    "FontFile",
     "INPUT_SOURCES_SETTINGS",
     "InputSource",
     "PACKAGE_MANAGER",
+    "card_fonts",
     "cjk_font_installed",
     "extend_path",
     "input_switcher",

@@ -31,12 +31,7 @@ from vimdiomas.store import (
     walk,
     without,
 )
-from vimdiomas.terminal import (
-    cell_pixel_size,
-    clear_kitty_images,
-    render_kitty_image,
-    supports_kitty_graphics,
-)
+from vimdiomas.terminal import cell_pixel_size, supports_kitty_graphics
 from vimdiomas.tui.screens.base import (
     ConfirmDialog,
     FileMode,
@@ -52,6 +47,7 @@ from vimdiomas.tui.screens.base import (
     path_after_rename,
 )
 from vimdiomas.tui.screens.flashcards import FlashcardsMenuScreen, count_text
+from vimdiomas.tui.screens.image import TerminalImage
 from vimdiomas.tui.screens.panels import Panel
 
 NodeKind = Literal["dir", "file"]
@@ -249,42 +245,6 @@ MSG_NO_CARDS = "No vocabulary in this file."
 MSG_NO_NVIM = "nvim isn't installed, so MD mode can't open files."
 
 
-class PdfPreview(Static):
-    """Thin wrapper around the kitty graphics protocol: Textual doesn't
-    composite raw terminal graphics itself, so this widget writes the escape
-    sequence directly to the terminal and holds no visible text of its own,
-    just reserving the layout space.
-
-    Positioning is given explicitly by the caller (`region`) rather than
-    read off `self.region`: kitty images sit in their own layer above the
-    text grid, entirely outside Textual's own layout/paint cycle, so nothing
-    here can rely on Textual having already reflowed this widget by the time
-    `show_image` runs — right after this widget's `display` flips to `True`,
-    its own `region` can still be the stale, pre-layout one. The screen
-    passes its preview panel's own (always-live) content region instead.
-    """
-
-    def _write(self, sequence: str) -> None:
-        driver = getattr(self.app, "_driver", None)
-        if driver is None:
-            return
-        driver.write(sequence)
-        flush = getattr(driver, "flush", None)
-        if flush is not None:
-            flush()
-
-    def clear_image(self) -> None:
-        self._write(clear_kitty_images())
-
-    def show_image(self, png_bytes: bytes, region: Region) -> None:
-        self.update("")
-        self.clear_image()
-        if region.width <= 0 or region.height <= 0:
-            return
-        move_cursor = f"\x1b[{region.y + 1};{region.x + 1}H"
-        self._write(move_cursor + render_kitty_image(png_bytes))
-
-
 class InspectView(Horizontal):
     """Modes 2, 3 and 4 of the Tree screen: files on the left, a preview of the
     one under the cursor on the right. PDF mode opens a file's PDF in the OS
@@ -343,10 +303,10 @@ class InspectView(Horizontal):
             # and the raster is sized to what is left.
             with Vertical(id="preview-body"):
                 yield Static(MSG_SELECT_FILE, id="preview-message")
-                yield PdfPreview(id="preview-image")
+                yield TerminalImage(id="preview-image")
 
     def on_mount(self) -> None:
-        self.query_one("#preview-image", PdfPreview).display = False
+        self.query_one("#preview-image", TerminalImage).display = False
 
     def action_nothing(self) -> None:
         pass
@@ -377,7 +337,7 @@ class InspectView(Horizontal):
         self._preview_generation += 1
         # A kitty image sits in its own layer above the text grid, outside
         # Textual's own repaint: hiding its widget doesn't take it away.
-        self.query_one("#preview-image", PdfPreview).clear_image()
+        self.query_one("#preview-image", TerminalImage).clear_image()
 
     def current_file(self) -> Path | None:
         data = self._cursor_data()
@@ -409,7 +369,7 @@ class InspectView(Horizontal):
 
         Textual can't paint over a kitty image, so any screen pushed here has
         to have the page out of its way."""
-        self.query_one("#preview-image", PdfPreview).clear_image()
+        self.query_one("#preview-image", TerminalImage).clear_image()
 
     def show_page_again(self) -> None:
         """The screen on top closed: bring the page back for the cursor's node.
@@ -442,7 +402,7 @@ class InspectView(Horizontal):
         # By the time this fires, children may already be gone from the DOM
         # (Textual prunes them before the screen's own on_unmount runs), so
         # this is best-effort rather than a query_one that could raise.
-        previews = self.query(PdfPreview)
+        previews = self.query(TerminalImage)
         if previews:
             previews.first().clear_image()
         for pending in self._pending_deletes:
@@ -502,15 +462,15 @@ class InspectView(Horizontal):
         # Always clear, even if no image was showing — harmless when there's
         # nothing to clear, and this is the one path every non-image state
         # (directory, no-PDF, no-poppler, MD mode) funnels through.
-        self.query_one("#preview-image", PdfPreview).clear_image()
-        self.query_one("#preview-image", PdfPreview).display = False
+        self.query_one("#preview-image", TerminalImage).clear_image()
+        self.query_one("#preview-image", TerminalImage).display = False
         message = self.query_one("#preview-message", Static)
         message.display = True
         message.update(text)
 
     def _show_preview_image(self, png_bytes: bytes, region: Region) -> None:
         self.query_one("#preview-message", Static).display = False
-        image = self.query_one("#preview-image", PdfPreview)
+        image = self.query_one("#preview-image", TerminalImage)
         image.display = True
         # A render finishing, or a resize, while a dialog is open: the page
         # waits for `show_page_again`.

@@ -330,7 +330,7 @@ InspectTree.mode-flashcards {
 }
 
 /* The question stays where it is when the card is turned over, and the
-   legend is always two lines tall, so only a long answer moves anything. */
+   legend is always one line tall, so only a long answer moves anything. */
 CardFace {
     width: 60;
     max-width: 100%;
@@ -339,6 +339,16 @@ CardFace {
     border: round $foreground 50%;
     padding: 2 3;
     margin: 1 0;
+}
+
+/* Its text as an image, in all the space inside the border. */
+CardFace.drawn {
+    height: 11;
+    padding: 0;
+}
+
+#card-image {
+    height: 1fr;
 }
 
 CardFace Static {
@@ -358,7 +368,6 @@ CardFace Static {
 
 FlashcardScreen .key-legend {
     width: auto;
-    height: 2;
 }
 
 #mode-badge {

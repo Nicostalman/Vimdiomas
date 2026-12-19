@@ -15,6 +15,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from vimdiomas.platform.fonts import CardFonts, FontFile
 from vimdiomas.platform.sources import InputSource
 
 # Noto Serif CJK SC — the Ming/serif counterpart to macOS's Songti SC.
@@ -269,3 +270,30 @@ def input_switcher() -> tuple[str, bool, str]:
     """`(name, available, url)` — either framework will do."""
     available = shutil.which("fcitx5-remote") is not None or shutil.which("ibus") is not None
     return "fcitx5 or ibus", available, "https://github.com/fcitx/fcitx5"
+
+
+@functools.cache
+def card_fonts() -> CardFonts:
+    """The PDFs' hanzi face and the system's sans-serif, wherever fontconfig
+    has them. Raises `OSError` when it can't say."""
+    return CardFonts(
+        cjk=_match_font(CJK_FONT_NAME),
+        latin=_match_font("sans-serif"),
+        note=_match_font("sans-serif:italic"),
+    )
+
+
+def _match_font(pattern: str) -> FontFile:
+    try:
+        result = subprocess.run(
+            ["fc-match", "-f", "%{file}\n%{index}", pattern],
+            capture_output=True,
+            text=True,
+            check=True,
+        )
+        path, index = result.stdout.splitlines()
+        # The high bits of fontconfig's index name an instance of a variable
+        # font, not a face of the file.
+        return FontFile(path, int(index) & 0xFFFF)
+    except (subprocess.CalledProcessError, ValueError) as exc:
+        raise OSError(f"no font for {pattern}") from exc
