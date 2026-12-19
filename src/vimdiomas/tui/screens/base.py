@@ -1,4 +1,5 @@
 import subprocess
+from collections.abc import Sequence
 from functools import partial
 from pathlib import Path
 from threading import Lock
@@ -302,23 +303,27 @@ MODES: list[tuple[str, Mode, str, str]] = [
 
 
 class ModeBar(Static):
-    """The line above a tree naming the Tree screen's modes and their keys,
-    the current one lit. In a panel too narrow for all of them it goes on to
-    another line, between one mode and the next."""
+    """The line naming a screen's modes and their keys, the current one lit:
+    the Tree screen's unless told others, in the shape of `MODES`. In a
+    panel too narrow for all of them it goes on to another line, between one
+    mode and the next."""
 
     GAP = "  "
 
-    def __init__(self, mode: Mode, **kwargs) -> None:
+    def __init__(
+        self, mode: str, modes: Sequence[tuple[str, str, str, str]] = MODES, **kwargs
+    ) -> None:
         super().__init__(**kwargs)
+        self._modes = modes
         self.add_class("mode-bar")
         self.mode = mode
 
     @property
-    def mode(self) -> Mode:
+    def mode(self) -> str:
         return self._mode
 
     @mode.setter
-    def mode(self, mode: Mode) -> None:
+    def mode(self, mode: str) -> None:
         self._mode = mode
         self._show_modes()
 
@@ -328,7 +333,7 @@ class ModeBar(Static):
     def _show_modes(self) -> None:
         available = self.content_size.width
         text, used = "", 0
-        for key, name, label, color in MODES:
+        for key, name, label, color in self._modes:
             plain = f"{key} {label}"
             if text and available and used + len(self.GAP) + len(plain) > available:
                 text, used = text + "\n", 0

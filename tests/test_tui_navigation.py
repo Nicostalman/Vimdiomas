@@ -5,7 +5,7 @@ screens; this file proves each real screen still honours it, so a screen
 that overrides a binding (or forgets `super().on_mount()`) breaks here, by
 name. A screen added to the app belongs in one of the lists below.
 
-Behaviour that only one screen has (Entry's form, Browse's three panels,
+Behaviour that only one screen has (Entry's form, Browse's two panels,
 Tree's modes) stays in that screen's own test file.
 """
 

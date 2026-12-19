@@ -171,9 +171,8 @@ def parse(text: str, filename_stem: str, *, kind: LanguageKind) -> tuple[Deck, l
             else:
                 # A token with no `#` is not a tag and is not written by the
                 # app: prose under `## Tags`, or an entry row after it, each
-                # word of which otherwise becomes a tag of its own and shows
-                # up in Browse's filter. Still collected, so it is written back
-                # as tags — except a line with a tab, an entry row that tags
+                # word of which otherwise becomes a tag of its own. Still
+                # collected, so it is written back as tags — except a line with a tab, an entry row that tags
                 # would mangle: that one is kept as it is.
                 not_tags = [token for token in tokens if not token.startswith("#")]
                 if not_tags:

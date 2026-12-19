@@ -44,7 +44,7 @@ class MainMenuScreen(MenuScreen):
             ),
             MenuOption(
                 "Browse",
-                "Fuzzy-find a file by name, or filter by tag.",
+                "Search entries and categories, or find a file by name.",
                 id="browse",
             ),
             MenuOption(
