@@ -567,6 +567,10 @@ class Panel(_ScrollsFocusIntoView, Vertical):
     def action_move(self, direction: Direction) -> None:
         if not self.has_focus:
             raise SkipAction()
+        self.move(direction)
+
+    def move(self, direction: Direction) -> None:
+        """Go to the content of the panel on that side, if there is one."""
         neighbour = self.backpanel.neighbour(self, direction)
         if neighbour is not None:
             neighbour.focus_content()
