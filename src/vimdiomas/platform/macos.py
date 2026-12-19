@@ -10,6 +10,7 @@ import subprocess
 from collections.abc import Callable
 from pathlib import Path
 
+from vimdiomas.platform.fonts import CardFonts, FontFile
 from vimdiomas.platform.sources import InputSource
 
 # Songti SC — a traditional Song/Ming face.
@@ -283,3 +284,14 @@ def user_bin_dir() -> Path:
     not an error.
     """
     return Path.home() / ".local" / "bin"
+
+
+def card_fonts() -> CardFonts:
+    """Songti SC Regular, as in the PDFs, and Helvetica: both come with the
+    system and have every tone mark."""
+    helvetica = "/System/Library/Fonts/Helvetica.ttc"
+    return CardFonts(
+        cjk=FontFile(CJK_FONT_PATH, 6),
+        latin=FontFile(helvetica, 0),
+        note=FontFile(helvetica, 2),
+    )

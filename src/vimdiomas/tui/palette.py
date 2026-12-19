@@ -21,6 +21,7 @@ RED = "#ff0000"
 BLUE = "#0000ff"
 CRIMSON = "#ba3c5b"
 ORANGE = "#ffa62b"
+YELLOW = "#ffe600"
 
 # What each one is for.
 ACCENT = GREEN  # frames, the keys of a legend, the current mode
@@ -34,7 +35,11 @@ HELD = ORANGE  # the category being moved in mode 1
 FIELD = AZURE  # the field being written in
 MODE_PDF = RED
 MODE_MD = BLUE
-MODE_FLASHCARDS = ORANGE
+MODE_FLASHCARDS = YELLOW
+KNOWN = GREEN  # a flashcard's answers
+NOT_KNOWN = RED
+CARD_TEXT = WHITE
+CARD_NOTE = GREY
 
 THEME = Theme(
     name="vimdiomas",

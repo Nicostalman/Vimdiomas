@@ -44,8 +44,10 @@ In mode 4, enter on a file makes a card of each word in it, in random order. Gra
 
 Enter turns the card over; the answer includes the word's note, if it has one. Then say whether you knew it:
 
-- `1`: you knew it, and the card leaves the pile.
-- `2`: you didn't, and it goes to the bottom of the pile.
+- `j` (✗): you didn't, and it goes to the bottom of the pile.
+- `k` (✓): you knew it, and the card leaves the pile.
+
+In a terminal that shows images (Ghostty, Kitty, WezTerm) the cards are drawn in larger letters, and the hanzi larger still.
 
 The cards come round until you know them all, or until you leave with `q`. Nothing is saved: the next time, the pile is whole again.
 
