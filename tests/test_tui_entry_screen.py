@@ -7,8 +7,9 @@ from vimdiomas.config import NotebookConfig
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC, LanguageKind
 from vimdiomas.parser import parse
 from vimdiomas.models import Entry, Explanation
-from vimdiomas.tui.screens.entry import EntryScreen, EntryTree, explanation_paragraphs
+from vimdiomas.tui.screens.entry import EntryTree, explanation_paragraphs
 from vimdiomas.tui.screens.panels import ClickToggle, ExplanationField, Panel, SelectField
+from vimdiomas.tui.screens.tree import TreeScreen
 from textual import events
 from textual.app import App
 from textual.widgets import Button, Input
@@ -37,7 +38,7 @@ class _HostApp(App):
         )
 
     def on_mount(self) -> None:
-        self.push_screen(EntryScreen(self._config))
+        self.push_screen(TreeScreen(self._config))
 
 
 class _Calls:
@@ -193,7 +194,7 @@ async def test_directory_and_file_are_not_targets(source_tree):
         file_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == "Food.md")
         _select(tree, file_node)
         await pilot.pause()
-        assert pilot.app.screen._active_target is None
+        assert pilot.app.screen.entry._active_target is None
 
 
 async def test_off_target_disables_form_and_shows_warning(source_tree):
@@ -204,7 +205,7 @@ async def test_off_target_disables_form_and_shows_warning(source_tree):
         _select(tree, file_node)
         await pilot.pause()
 
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         assert screen.query_one("#target-warning").display is True
         assert screen.query_one("#category-name", Input).display is False
         for field_id in ("word", "translation", "note"):
@@ -220,7 +221,7 @@ async def test_valid_target_hides_warning_and_enables_form(source_tree):
         _select(tree, meat)
         await pilot.pause()
 
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         assert screen.query_one("#target-warning").display is False
         for field_id in ("word", "translation", "note"):
             assert screen.query_one(f"#{field_id}", Input).disabled is False
@@ -518,7 +519,7 @@ async def test_new_category_hides_word_fields(source_tree):
         _select(tree, new_cat)
         await pilot.pause()
 
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         assert screen.query_one("#category-name", Input).display is True
         for field_id in ("word", "reading", "translation", "note"):
             assert screen.query_one(f"#{field_id}", Input).display is False
@@ -589,7 +590,7 @@ async def test_create_appends_entry_to_existing_category(source_tree):
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#reading").value = "zhu1rou4"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -612,11 +613,11 @@ async def test_create_with_new_category_name_moves_cursor_and_accepts_followup(s
         await pilot.pause()
 
         pilot.app.screen.query_one("#category-name").value = "Vegetables"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
-        assert pilot.app.screen._active_target.kind == "category"
-        assert pilot.app.screen._active_target.category_name == "Vegetables"
+        assert pilot.app.screen.entry._active_target.kind == "category"
+        assert pilot.app.screen.entry._active_target.category_name == "Vegetables"
         assert str(tree.cursor_node.label) == "Vegetables"
         assert pilot.app.screen.query_one("#category-name").display is False
         # focus moves into the now-visible form's first field, not left on
@@ -633,7 +634,7 @@ async def test_create_with_new_category_name_moves_cursor_and_accepts_followup(s
         pilot.app.screen.query_one("#word").value = "番茄"
         pilot.app.screen.query_one("#reading").value = "fan1qie2"
         pilot.app.screen.query_one("#translation").value = "tomato"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC)
@@ -655,11 +656,11 @@ async def test_create_with_empty_category_name_is_a_no_op(source_tree):
 
         for blank_name in ("", "   "):
             pilot.app.screen.query_one("#category-name").value = blank_name
-            pilot.app.screen._create_entry()
+            pilot.app.screen.entry._create_entry()
             await pilot.pause()
 
             assert path.read_text(encoding="utf-8") == before
-            assert pilot.app.screen._active_target.kind == "new_category"
+            assert pilot.app.screen.entry._active_target.kind == "new_category"
             assert str(tree.cursor_node.label) == "(new category)"
 
 
@@ -675,7 +676,7 @@ async def test_note_field_is_written(source_tree):
         pilot.app.screen.query_one("#reading").value = "ji1rou4"
         pilot.app.screen.query_one("#translation").value = "chicken"
         pilot.app.screen.query_one("#note").value = "a note"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -697,7 +698,7 @@ async def test_twenty_consecutive_creates_without_tree_navigation(source_tree):
             pilot.app.screen.query_one("#word").value = f"字{i}"
             pilot.app.screen.query_one("#reading").value = f"zi{i % 4 + 1}"
             pilot.app.screen.query_one("#translation").value = f"word {i}"
-            pilot.app.screen._create_entry()
+            pilot.app.screen.entry._create_entry()
             await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -708,7 +709,7 @@ async def test_twenty_consecutive_creates_without_tree_navigation(source_tree):
         assert len(meat_category.entries) == 21
 
 
-async def test_leaving_screen_compiles_dirty_files(source_tree, monkeypatch):
+async def test_create_compiles_the_file(source_tree, monkeypatch):
     calls = []
     monkeypatch.setattr(
         "vimdiomas.tui.screens.base.compile_file",
@@ -725,13 +726,9 @@ async def test_leaving_screen_compiles_dirty_files(source_tree, monkeypatch):
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#reading").value = "zhu1rou4"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
-        tree.focus()
-        await pilot.pause()
-        await pilot.press("q")
-        await pilot.pause()
         await pilot.app.workers.wait_for_complete()
 
         source_path = source_tree / "Vocabulary" / "Food.md"
@@ -739,7 +736,7 @@ async def test_leaving_screen_compiles_dirty_files(source_tree, monkeypatch):
         assert calls == [(source_path, notebook_path)]
 
 
-async def test_leaving_screen_with_no_dirty_files_compiles_nothing(source_tree, monkeypatch):
+async def test_leaving_the_screen_compiles_nothing(source_tree, monkeypatch):
     calls = []
     monkeypatch.setattr(
         "vimdiomas.tui.screens.base.compile_file",
@@ -758,7 +755,7 @@ async def test_leaving_screen_with_no_dirty_files_compiles_nothing(source_tree, 
         assert calls == []
 
 
-async def test_leaving_screen_compiles_multiple_dirty_files(source_tree, monkeypatch):
+async def test_each_changed_file_is_compiled(source_tree, monkeypatch):
     calls = []
     monkeypatch.setattr(
         "vimdiomas.tui.screens.base.compile_file",
@@ -775,7 +772,7 @@ async def test_leaving_screen_compiles_multiple_dirty_files(source_tree, monkeyp
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#reading").value = "zhu1rou4"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         only_cat = _find_one(tree.root, "category", file_name="NoUncat.md", category_name="OnlyCat")
@@ -784,13 +781,9 @@ async def test_leaving_screen_compiles_multiple_dirty_files(source_tree, monkeyp
         pilot.app.screen.query_one("#word").value = "书"
         pilot.app.screen.query_one("#reading").value = "shu1"
         pilot.app.screen.query_one("#translation").value = "book"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
-        tree.focus()
-        await pilot.pause()
-        await pilot.press("q")
-        await pilot.pause()
         await pilot.app.workers.wait_for_complete()
 
         compiled_sources = {src for src, _ in calls}
@@ -820,13 +813,9 @@ async def test_autocompile_failure_notifies(source_tree, monkeypatch):
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#reading").value = "zhu1rou4"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
-        tree.focus()
-        await pilot.pause()
-        await pilot.press("q")
-        await pilot.pause()
         await pilot.app.workers.wait_for_complete()
 
         error_notifications = [(a, k) for a, k in notifications if k.get("severity") == "error"]
@@ -1000,7 +989,7 @@ async def test_grammar_category_shows_the_explanation_field_above_the_block_of_3
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
         await _select_conjunctions(pilot)
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         field = screen.query_one("#explanation", ExplanationField)
         assert field.display is True
         assert field.disabled is False
@@ -1034,7 +1023,7 @@ async def test_a_block_of_3_alone_is_appended_to_the_end_of_the_category(grammar
         pilot.app.screen.query_one("#word").value = "也"
         pilot.app.screen.query_one("#reading").value = "ye3"
         pilot.app.screen.query_one("#translation").value = "also"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         items = _g_items(grammar_tree)
@@ -1047,7 +1036,7 @@ async def test_an_explanation_alone_is_appended_to_the_end_of_the_category(gramm
     async with app.run_test() as pilot:
         await _select_conjunctions(pilot)
         pilot.app.screen.query_one("#explanation").value = "Used to list things."
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _g_items(grammar_tree)[-1] == Explanation("Used to list things.")
@@ -1060,7 +1049,7 @@ async def test_an_explanation_and_a_block_of_3_are_appended_in_that_order(gramma
     app = _HostApp(grammar_tree)
     async with app.run_test() as pilot:
         await _select_conjunctions(pilot)
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         screen.query_one("#explanation").value = "Contrast."
         screen.query_one("#word").value = "但是"
         screen.query_one("#reading").value = "dan4shi4"
@@ -1089,11 +1078,11 @@ async def test_neither_an_explanation_nor_a_word_writes_nothing(grammar_tree):
         await _select_conjunctions(pilot)
         pilot.app.screen.query_one("#explanation").value = "  \n\n "
         pilot.app.screen.query_one("#translation").value = "orphan"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert path.read_bytes() == before
-        assert pilot.app.screen._dirty_files == set()
+        assert not path.with_suffix(".pdf").exists()
 
 
 async def test_a_blank_line_in_the_explanation_starts_a_second_one(grammar_tree):
@@ -1101,7 +1090,7 @@ async def test_a_blank_line_in_the_explanation_starts_a_second_one(grammar_tree)
     async with app.run_test() as pilot:
         await _select_conjunctions(pilot)
         pilot.app.screen.query_one("#explanation").value = "One line\nwrapped.\n\nAnother."
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _g_items(grammar_tree)[-2:] == [
@@ -1118,7 +1107,7 @@ async def test_an_explanation_starting_with_a_hash_is_refused(grammar_tree):
         await _select_conjunctions(pilot)
         pilot.app.screen.query_one("#explanation").value = "Fine.\n\n# Not a heading"
         pilot.app.screen.query_one("#word").value = "也"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert path.read_bytes() == before
@@ -1132,7 +1121,7 @@ async def test_a_pasted_tab_in_the_explanation_is_saved_as_a_space(grammar_tree)
     async with app.run_test() as pilot:
         await _select_conjunctions(pilot)
         pilot.app.screen.query_one("#explanation").value = "A\tB"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _g_items(grammar_tree)[-1] == Explanation("A B")
@@ -1291,7 +1280,7 @@ async def test_a_structure_is_saved_with_its_pinyin_and_no_translation(grammar_t
     app = _HostApp(grammar_tree)
     async with app.run_test(size=(120, 50)) as pilot:
         await _open_explanation(pilot)
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         screen.query_one("#word").value = "從+A+到+..."
         screen.query_one("#translation").value = "left over"
         await pilot.pause()
@@ -1321,7 +1310,7 @@ async def test_toggling_structure_keeps_a_hand_edited_reading(grammar_tree):
     app = _HostApp(grammar_tree)
     async with app.run_test(size=(120, 50)) as pilot:
         await _open_explanation(pilot)
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         screen.query_one("#word").value = "還是 + A"
         await pilot.pause()
         screen.query_one("#reading").value = "hái shì"
@@ -1341,7 +1330,7 @@ async def test_a_grammar_reading_keeps_the_plain_text_as_typed(grammar_tree):
         assert _value(pilot, "reading") == "cong2 + A + dao4 + B + ……"
 
         await _fill(pilot, reading="cóng + A + dao4 + B + ...")
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == []
@@ -1354,7 +1343,7 @@ async def test_a_grammar_reading_still_needs_a_syllable_per_hanzi(grammar_tree):
         await _open_explanation(pilot)
         before = _g_items(grammar_tree)
         await _fill(pilot, word="從 + A + 到", reading="cong2 + A")
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == ['"cong2 + A" has 1 syllable for 2 hanzi.']
@@ -1395,7 +1384,7 @@ async def test_entry_with_an_empty_translation_saves_and_reloads(source_tree):
 
         pilot.app.screen.query_one("#word").value = "羊肉"
         pilot.app.screen.query_one("#translation").value = ""
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -1418,7 +1407,7 @@ async def test_grammar_entry_with_an_empty_translation_saves_and_reloads(grammar
 
         pilot.app.screen.query_one("#word").value = "但是"
         pilot.app.screen.query_one("#translation").value = ""
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = grammar_tree / "Grammar" / "G.md"
@@ -1449,7 +1438,7 @@ async def test_pasted_tab_in_hanzi_keeps_the_row_three_columns(source_tree):
         assert "\t" not in pilot.app.screen.query_one("#reading").value
 
         pilot.app.screen.query_one("#translation").value = "apple"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -1479,7 +1468,7 @@ async def test_pasted_tab_in_any_word_field_becomes_a_space(source_tree, field_i
         await pilot.pause()
         assert pilot.app.screen.query_one(f"#{field_id}").value == "a b"
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -1499,7 +1488,7 @@ async def test_pasted_tab_in_category_name_becomes_a_space(source_tree):
         await pilot.pause()
         assert pilot.app.screen.query_one("#category-name").value == "Dairy stuff"
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -1529,16 +1518,16 @@ async def test_reserved_category_name_is_refused(source_tree, typed, monkeypatch
 
         notifications = []
         monkeypatch.setattr(
-            pilot.app.screen, "notify", lambda *a, **k: notifications.append((a, k))
+            pilot.app.screen.entry, "notify", lambda *a, **k: notifications.append((a, k))
         )
 
         pilot.app.screen.query_one("#category-name").value = typed
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert path.read_text(encoding="utf-8") == before
         assert len(_find_all(tree.root, "category")) == leaves_before
-        assert pilot.app.screen._active_target.kind == "new_category"
+        assert pilot.app.screen.entry._active_target.kind == "new_category"
         assert len(notifications) == 1
         args, kwargs = notifications[0]
         assert kwargs["severity"] == "error"
@@ -1560,11 +1549,11 @@ async def test_reserved_category_name_is_refused_in_a_grammar_file(
 
         notifications = []
         monkeypatch.setattr(
-            pilot.app.screen, "notify", lambda *a, **k: notifications.append((a, k))
+            pilot.app.screen.entry, "notify", lambda *a, **k: notifications.append((a, k))
         )
 
         pilot.app.screen.query_one("#category-name").value = "Tags"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert path.read_text(encoding="utf-8") == before
@@ -1583,7 +1572,7 @@ async def test_lowercase_tags_is_an_ordinary_category_name(source_tree):
         await pilot.pause()
 
         pilot.app.screen.query_one("#category-name").value = "tags"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -1596,7 +1585,7 @@ async def test_lowercase_tags_is_an_ordinary_category_name(source_tree):
         # raising the report's StopIteration
         pilot.app.screen.query_one("#word").value = "标签"
         pilot.app.screen.query_one("#translation").value = "tag"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC)
@@ -1625,11 +1614,11 @@ async def test_duplicate_category_name_selects_the_existing_category(
 
         notifications = []
         monkeypatch.setattr(
-            pilot.app.screen, "notify", lambda *a, **k: notifications.append((a, k))
+            pilot.app.screen.entry, "notify", lambda *a, **k: notifications.append((a, k))
         )
 
         pilot.app.screen.query_one("#category-name").value = "Meat"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         # nothing written, and no second heading
@@ -1637,8 +1626,8 @@ async def test_duplicate_category_name_selects_the_existing_category(
         assert before.count("## Meat") == 1
 
         # the cursor landed on the existing leaf, which is the active target
-        assert pilot.app.screen._active_target.kind == "category"
-        assert pilot.app.screen._active_target.category_name == "Meat"
+        assert pilot.app.screen.entry._active_target.kind == "category"
+        assert pilot.app.screen.entry._active_target.category_name == "Meat"
         assert str(tree.cursor_node.label) == "Meat"
         food_leaves = [
             n.data.category_name
@@ -1651,7 +1640,7 @@ async def test_duplicate_category_name_selects_the_existing_category(
         # an entry created straight away lands under the existing heading
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         text = path.read_text(encoding="utf-8")
@@ -1674,12 +1663,12 @@ async def test_duplicate_category_name_selects_existing_in_a_grammar_file(gramma
         before = path.read_text(encoding="utf-8")
 
         pilot.app.screen.query_one("#category-name").value = "Conjunctions"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert path.read_text(encoding="utf-8") == before
-        assert pilot.app.screen._active_target.category_name == "Conjunctions"
-        assert pilot.app.screen._active_target.grammar is True
+        assert pilot.app.screen.entry._active_target.category_name == "Conjunctions"
+        assert pilot.app.screen.entry._active_target.grammar is True
         # the grammar form's explanation field came with it
         assert pilot.app.screen.query_one("#explanation", ExplanationField).display is True
 
@@ -1695,7 +1684,7 @@ async def test_category_names_differing_only_in_case_are_both_created(source_tre
         await pilot.pause()
 
         pilot.app.screen.query_one("#category-name").value = "meat"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = source_tree / "Vocabulary" / "Food.md"
@@ -1743,7 +1732,7 @@ async def test_bracket_category_is_selectable_and_takes_an_entry(bracket_tree):
 
         pilot.app.screen.query_one("#word").value = "[跑]"
         pilot.app.screen.query_one("#translation").value = "run"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert pilot.app.is_running
@@ -1762,7 +1751,7 @@ async def test_creating_a_bracket_category_shows_it_literally(bracket_tree):
         _select(tree, new)
         await pilot.pause()
         pilot.app.screen.query_one("#category-name").value = "[i]New[/i]"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert pilot.app.is_running
@@ -1779,7 +1768,7 @@ async def test_a_bracket_explanation_is_saved_literally(bracket_tree):
         await pilot.pause()
 
         pilot.app.screen.query_one("#explanation").value = "[b]bold[/b] [/]"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert pilot.app.is_running
@@ -1810,7 +1799,7 @@ async def test_autocompiling_a_syllabic_consonant_raises_nothing_and_records(
         await pilot.pause()
         assert pilot.app.screen.query_one("#reading").value == "n2"
         pilot.app.screen.query_one("#translation").value = "uh-huh"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         tree.focus()
@@ -1847,7 +1836,7 @@ async def test_the_guess_keeps_the_words_slashes(source_tree):
 async def test_chinese_placeholders_are_hanzi_and_pinyin(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         assert screen.query_one("#word", Input).placeholder == "Hanzi"
         assert screen.query_one("#reading", Input).placeholder == "Pinyin"
 
@@ -1857,7 +1846,7 @@ async def test_a_kind_without_a_reading_composes_no_reading_field(source_tree):
     the two-column row on disk."""
     app = _HostApp(source_tree, kind=ALPHABETICAL)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         tree = screen.query_one("#entry-tree", EntryTree)
         meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
         _select(tree, meat)
@@ -1931,9 +1920,9 @@ async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change
         await choose(pilot, 0)
         assert isinstance(pilot.app.screen, MainMenuScreen)
 
-        await choose(pilot, 0)  # Enter vocabulary
-        screen = pilot.app.screen
-        assert isinstance(screen, EntryScreen)
+        await choose(pilot, 0)  # Tree
+        assert isinstance(pilot.app.screen, TreeScreen)
+        screen = pilot.app.screen.entry
         assert screen.query_one("#word", Input).placeholder == "Hanzi"
         assert screen.query_one("#reading", Input).placeholder == "Pinyin"
 
@@ -1949,9 +1938,8 @@ async def test_a_language_of_an_existing_kind_is_a_table_entry_not_a_code_change
         await pilot.pause()
         assert "猪肉\tzhu1rou4\tpork\n" in (vocab / "Food.md").read_text(encoding="utf-8")
 
-        await pilot.app.pop_screen()  # leaving autocompiles the changed file
-        await pilot.pause()
         await pilot.app.workers.wait_for_complete()
+        await pilot.app.pop_screen()
         assert isinstance(pilot.app.screen, MainMenuScreen)
         assert pandoc_calls
         assert f"cjkfont={CHARACTER_PHONETIC.cjk_font}" in pandoc_calls[0]
@@ -2005,7 +1993,7 @@ async def test_german_entry_is_written_as_a_two_column_row_and_the_form_clears(g
         _select(tree, obst)
         await pilot.pause()
 
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         assert list(screen.query("#reading")) == []
         screen.query_one("#word").value = "Birne"
         await pilot.pause()
@@ -2032,7 +2020,7 @@ async def test_german_uncategorized_entry_lands_in_the_file_head(german_tree):
         await pilot.pause()
         pilot.app.screen.query_one("#word").value = "Auto"
         pilot.app.screen.query_one("#translation").value = "car"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         text = (german_tree / "Vocabulary" / "Essen.md").read_text(encoding="utf-8")
@@ -2071,7 +2059,7 @@ async def test_german_grammar_category_takes_an_explanation_and_a_two_column_row
         pilot.app.screen.query_one("#explanation").value = "Konzessiv."
         pilot.app.screen.query_one("#word").value = "obwohl"
         pilot.app.screen.query_one("#translation").value = "although"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         path = german_tree / "Grammar" / "Konjunktionen.md"
@@ -2110,7 +2098,7 @@ async def test_german_word_field_switches_input_source_from_the_config(german_tr
         ]
 
 
-async def test_leaving_a_german_notebook_autocompiles_with_the_alphabetical_kind(
+async def test_a_german_notebook_autocompiles_with_the_alphabetical_kind(
     german_tree, monkeypatch
 ):
     calls = []
@@ -2126,13 +2114,9 @@ async def test_leaving_a_german_notebook_autocompiles_with_the_alphabetical_kind
         await pilot.pause()
         pilot.app.screen.query_one("#word").value = "Birne"
         pilot.app.screen.query_one("#translation").value = "pear"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
-        tree.focus()
-        await pilot.pause()
-        await pilot.press("q")
-        await pilot.pause()
         await pilot.app.workers.wait_for_complete()
 
     assert calls == [
@@ -2180,7 +2164,7 @@ async def test_a_category_renamed_by_hand_is_the_target_next_time(source_tree):
         _select(tree, protein)
         await pilot.pause()
         # And it is a usable target, not just a label.
-        assert pilot.app.screen._active_target.category_name == "Protein"
+        assert pilot.app.screen.entry._active_target.category_name == "Protein"
 
 
 async def test_a_category_added_by_hand_appears_without_relaunching(source_tree):
@@ -2222,7 +2206,7 @@ async def test_a_create_into_a_hand_edited_file_keeps_the_hand_edits(source_tree
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#reading").value = "zhu1rou4"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
     deck, warnings = parse(path.read_text(encoding="utf-8"), "Food", kind=CHARACTER_PHONETIC)
@@ -2254,7 +2238,7 @@ async def test_creating_an_entry_in_a_file_that_went_bad_notifies_and_writes_not
         pilot.app.screen.query_one("#word").value = "猪肉"
         pilot.app.screen.query_one("#reading").value = "zhu1rou4"
         pilot.app.screen.query_one("#translation").value = "pork"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert pilot.app.is_running
@@ -2276,7 +2260,7 @@ async def test_creating_a_category_in_a_file_that_went_bad_notifies_and_writes_n
         path.write_bytes(BAD_BYTES)
 
         pilot.app.screen.query_one("#category-name").value = "Vegetables"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert pilot.app.is_running
@@ -2284,7 +2268,7 @@ async def test_creating_a_category_in_a_file_that_went_bad_notifies_and_writes_n
         [message] = _errors(pilot)
         assert message.startswith("Food.md could not be read: ")
         assert pilot.app.screen.query_one("#category-name").value == "Vegetables"
-        assert pilot.app.screen._active_target.kind == "new_category"
+        assert pilot.app.screen.entry._active_target.kind == "new_category"
 
 
 async def test_an_explanation_in_a_file_that_went_bad_notifies_and_writes_nothing(grammar_tree):
@@ -2299,7 +2283,7 @@ async def test_an_explanation_in_a_file_that_went_bad_notifies_and_writes_nothin
 
         pilot.app.screen.query_one("#explanation").value = "Contrast."
         pilot.app.screen.query_one("#word").value = "但是"
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert pilot.app.is_running
@@ -2412,7 +2396,7 @@ async def test_create_ends_a_hand_edit(source_tree):
     async with app.run_test() as pilot:
         await _on_meat(pilot)
         await _fill(pilot, word="行", reading="hang2", translation="row")
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         await _fill(pilot, word="你好")
@@ -2446,7 +2430,7 @@ async def test_create_stores_a_hand_edit_as_numbered_pinyin(source_tree):
         await _on_meat(pilot)
         await _fill(pilot, word="小/中/大號", reading="xiǎo/zhōng/dàhào", translation="sizes")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _meat_entries(source_tree)[-1].reading == "xiao3/zhong1/da4hao4"
@@ -2469,7 +2453,7 @@ async def test_create_refuses_a_bad_hand_edit(source_tree, word, typed, message)
         await _on_meat(pilot)
         await _fill(pilot, word=word, reading=typed, translation="hello", note="a note")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == [message]
@@ -2487,7 +2471,7 @@ async def test_a_refusal_shows_the_reading_exactly_as_typed(source_tree):
         await _on_meat(pilot)
         await _fill(pilot, word="你", reading="[bold]")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == ['"[bold]" isn\'t pinyin.']
@@ -2500,7 +2484,7 @@ async def test_an_untouched_guess_is_saved_without_checks(source_tree):
         await _on_meat(pilot)
         await _fill(pilot, word="T", translation="the letter")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == []
@@ -2525,7 +2509,7 @@ async def test_grammar_entry_stores_a_normalised_hand_edit(grammar_tree):
         await _on_conjunctions(pilot)
         await _fill(pilot, word="也", reading="yě", translation="also")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _grammar_category(grammar_tree).entries[-1].reading == "ye3"
@@ -2540,7 +2524,7 @@ async def test_a_bad_hand_edit_saves_neither_the_explanation_nor_the_entry(gramm
         pilot.app.screen.query_one("#explanation").value = "Also."
         await _fill(pilot, word="也", reading="xyz3", translation="also")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == ['"xyz3" isn\'t pinyin.']
@@ -2556,7 +2540,7 @@ async def test_an_explanation_with_no_word_does_not_check_the_reading(grammar_tr
         pilot.app.screen.query_one("#explanation").value = "Just prose."
         await _fill(pilot, reading="xyz3")
 
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
         assert _errors(pilot) == []
@@ -2580,7 +2564,7 @@ def mixed_tree(tmp_path):
 async def test_each_category_of_a_mixed_file_gets_its_own_form(mixed_tree):
     app = _HostApp(mixed_tree)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         tree = screen.query_one("#entry-tree", EntryTree)
 
         food = _find_one(tree.root, "category", category_name="Food")
@@ -2600,7 +2584,7 @@ async def test_each_category_of_a_mixed_file_gets_its_own_form(mixed_tree):
 async def test_the_new_category_type_defaults_to_vocabulary(mixed_tree):
     app = _HostApp(mixed_tree)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         tree = screen.query_one("#entry-tree", EntryTree)
         _select(tree, _find_one(tree.root, "new_category"))
         await pilot.pause()
@@ -2623,7 +2607,7 @@ async def test_the_new_category_type_defaults_to_vocabulary(mixed_tree):
 async def test_a_grammar_category_is_created_with_the_marker(mixed_tree):
     app = _HostApp(mixed_tree)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         tree = screen.query_one("#entry-tree", EntryTree)
         _select(tree, _find_one(tree.root, "new_category"))
         await pilot.pause()
@@ -2654,7 +2638,7 @@ async def test_a_grammar_category_is_created_with_the_marker(mixed_tree):
 async def test_a_category_name_ending_in_the_marker_is_refused(mixed_tree, monkeypatch):
     app = _HostApp(mixed_tree)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         tree = screen.query_one("#entry-tree", EntryTree)
         _select(tree, _find_one(tree.root, "new_category"))
         await pilot.pause()
@@ -2675,7 +2659,7 @@ async def test_a_category_name_ending_in_the_marker_is_refused(mixed_tree, monke
 async def test_a_duplicate_name_selects_the_existing_category_with_its_own_type(mixed_tree):
     app = _HostApp(mixed_tree)
     async with app.run_test() as pilot:
-        screen = pilot.app.screen
+        screen = pilot.app.screen.entry
         tree = screen.query_one("#entry-tree", EntryTree)
         _select(tree, _find_one(tree.root, "new_category"))
         await pilot.pause()
@@ -2692,7 +2676,7 @@ async def test_a_duplicate_name_selects_the_existing_category_with_its_own_type(
         assert screen._active_target.grammar is False
 
 
-# -- n / m and moving a category (o) ----------------------------------------
+# -- moving a category (o) ----------------------------------------
 
 
 @pytest.fixture
@@ -2842,40 +2826,7 @@ async def test_o_on_a_non_category_grabs_nothing(ordered_tree):
         assert not tree.grabbing
 
 
-async def test_n_creates_a_directory_at_the_root(ordered_tree):
-    app = _HostApp(ordered_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        tree.focus()
-        await pilot.press("n")
-        await pilot.pause()
-        await pilot.press(*"Nuevo", "enter")
-        await pilot.pause()
-        await pilot.pause()
-        assert (ordered_tree / "Nuevo").is_dir()
-        assert tree.cursor_node.data.dir_path == ordered_tree / "Nuevo"
-
-
-async def test_m_creates_a_file_beside_the_cursors_file(ordered_tree):
-    app = _HostApp(ordered_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        _select(tree, _find_one(tree.root, "category", file_name="F.md", category_name="B"))
-        await pilot.pause()
-        await pilot.press("m")
-        await pilot.pause()
-        await pilot.press(*"Drinks", "enter")
-        await pilot.pause()
-        await pilot.pause()
-        new_md = ordered_tree / "Vocabulary" / "Drinks.md"
-        assert new_md.read_text(encoding="utf-8") == "# Drinks\n"
-        assert tree.cursor_node.data.file_path == new_md
-        # The file that was open stays open.
-        f_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == "F.md")
-        assert f_node.is_expanded
-
-
-async def test_n_typed_in_a_field_is_text_not_a_new_directory(ordered_tree):
+async def test_the_category_keys_typed_in_a_field_are_text(ordered_tree):
     app = _HostApp(ordered_tree)
     async with app.run_test() as pilot:
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
@@ -2883,9 +2834,10 @@ async def test_n_typed_in_a_field_is_text_not_a_new_directory(ordered_tree):
         await pilot.pause()
         await pilot.press("enter")
         await pilot.pause()
-        await pilot.press("n", "m", "o")
+        await pilot.press(*"drou123")
         await pilot.pause()
-        assert pilot.app.screen.query_one("#word", Input).value == "nmo"
+        assert pilot.app.screen.query_one("#word", Input).value == "drou123"
+        assert pilot.app.screen.mode == "vocabulary"
 
 
 async def test_create_leaves_the_lines_it_cannot_read_in_the_file(source_tree):
@@ -2896,9 +2848,196 @@ async def test_create_leaves_the_lines_it_cannot_read_in_the_file(source_tree):
     async with app.run_test() as pilot:
         await _on_meat(pilot)
         await _fill(pilot, word="你", translation="you")
-        pilot.app.screen._create_entry()
+        pilot.app.screen.entry._create_entry()
         await pilot.pause()
 
     written = path.read_text(encoding="utf-8")
     assert "## Meat\n\n你好\tni3hao3\n" in written
     assert "你\tni3\tyou\n" in written
+
+
+# -- deleting, renaming and undoing on a category (d / r / u) ----------------
+
+
+async def _cursor_on(pilot, category_name, file_name="F.md"):
+    tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+    _select(tree, _find_one(tree.root, "category", file_name, category_name))
+    await pilot.pause()
+    return tree
+
+
+async def _press(pilot, *keys):
+    await pilot.press(*keys)
+    await pilot.pause()
+    await pilot.pause()
+
+
+async def _rename_to(pilot, name):
+    await _press(pilot, "r")
+    pilot.app.screen.query_one("#dialog-input").value = name
+    await _press(pilot, "enter")
+
+
+def _messages(pilot):
+    return [n.message for n in pilot.app._notifications]
+
+
+async def test_d_deletes_the_category_and_u_puts_it_back_as_it_was(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = await _cursor_on(pilot, "B")
+        await _press(pilot, "d")
+        assert pilot.app.screen.message == "Delete B and its 1 entry?"
+        await _press(pilot, "y")
+
+        assert "## B" not in path.read_text(encoding="utf-8")
+        # On the next category, and the form is that one's.
+        assert tree.cursor_node.data.category_name == "C"
+        assert pilot.app.screen.entry._active_target.category_name == "C"
+
+        await _press(pilot, "u")
+        assert path.read_text(encoding="utf-8") == before
+        assert tree.cursor_node.data.category_name == "B"
+        await _press(pilot, "u")
+        assert _messages(pilot)[-1] == "Nothing to undo."
+
+
+async def test_declining_a_delete_writes_nothing(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "B")
+        await _press(pilot, "d", "n")
+        assert path.read_text(encoding="utf-8") == before
+
+
+async def test_deleting_twice_deletes_two_different_categories(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "A")
+        for _ in range(2):
+            await _press(pilot, "d")
+            await _press(pilot, "y")
+        assert _headings(path) == ["## C", "## D [grammar]", "## E [grammar]"]
+
+
+async def test_deleting_the_last_category_lands_on_uncategorized(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = await _cursor_on(pilot, "X", "Other.md")
+        await _press(pilot, "d")
+        await _press(pilot, "y")
+        assert tree.cursor_node.data.kind == "uncategorized"
+        assert tree.cursor_node.data.file_path.name == "Other.md"
+
+
+async def test_undoing_a_delete_keeps_what_was_added_since(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = await _cursor_on(pilot, "A")
+        await _press(pilot, "d")
+        await _press(pilot, "y")
+        await _fill(pilot, word="你", translation="you")
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+        tree.focus()
+        await _press(pilot, "u")
+
+    assert _headings(path)[:2] == ["## A", "## B"]
+    assert "你\tni3\tyou\n" in path.read_text(encoding="utf-8")
+
+
+async def test_r_renames_a_category_and_u_takes_it_back(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = await _cursor_on(pilot, "D")
+        await _rename_to(pilot, "Rules")
+        assert path.read_text(encoding="utf-8") == before.replace("## D [", "## Rules [")
+        assert pilot.app.screen.entry._active_target.category_name == "Rules"
+
+        await _press(pilot, "u")
+        assert path.read_text(encoding="utf-8") == before
+        assert tree.cursor_node.data.category_name == "D"
+
+
+@pytest.mark.parametrize("name", ["B", "Tags", "X [grammar]", "  ", "A"])
+async def test_a_name_a_category_cannot_take_changes_nothing(ordered_tree, name):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "A")
+        await _rename_to(pilot, name)
+        assert path.read_text(encoding="utf-8") == before
+
+
+async def test_changes_are_undone_last_first(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "A")
+        await _rename_to(pilot, "Z")
+        await _press(pilot, "d")
+        await _press(pilot, "y")
+        await _press(pilot, "u")
+        assert _headings(path)[0] == "## Z"
+        await _press(pilot, "u")
+        assert path.read_text(encoding="utf-8") == before
+
+
+@pytest.mark.parametrize("kind", ["dir", "file", "uncategorized", "new_category"])
+async def test_only_a_category_can_be_deleted_or_renamed_in_mode_1(ordered_tree, kind):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_all(tree.root, kind)[-1])
+        await pilot.pause()
+        for key in ("d", "r", "n", "m"):
+            await _press(pilot, key)
+            assert isinstance(pilot.app.screen, TreeScreen), key
+        assert _messages(pilot) == [
+            "Only a category can be deleted.",
+            "Only a category can be renamed.",
+        ]
+        assert path.read_text(encoding="utf-8") == before
+
+
+async def test_the_category_keys_do_nothing_away_from_the_tree(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "A")
+        pilot.app.screen.query_one("#create-button").focus()
+        await _press(pilot, "d", "r", "u")
+        assert isinstance(pilot.app.screen, TreeScreen)
+        assert _messages(pilot) == []
+
+
+async def test_a_repeated_category_name_is_left_alone(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    path.write_text("# F\n\n## A\n\n一\tyi1\tone\n\n## A\n\n二\ter4\ttwo\n", encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "A")
+        await _press(pilot, "d")
+        assert isinstance(pilot.app.screen, TreeScreen)
+        assert _messages(pilot) == ["A appears more than once in F.md."]
+
+
+async def test_a_held_category_is_dropped_before_it_can_be_deleted(ordered_tree):
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        await _grab(pilot, tree, "A")
+        await _press(pilot, "d")
+        assert tree.grabbing
+        assert _messages(pilot) == ["Drop the category first (o)."]

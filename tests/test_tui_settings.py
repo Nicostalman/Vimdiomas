@@ -15,14 +15,16 @@ from vimdiomas.tui.screens.input_methods import (
 from vimdiomas.tui.screens.panels import SelectField
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 from vimdiomas import doctor
-from vimdiomas.tui.screens.base import ConfirmDialog
+from vimdiomas.tui.screens.base import ConfirmDialog, KeyLegend
 from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.settings import (
     AddLanguageFormScreen,
     AddLanguageScreen,
+    NAVIGATION_KEYS,
     InputMethodLanguagesScreen,
     InputMethodSettingsScreen,
+    NavigationScreen,
     RemoveLanguageScreen,
     SettingsScreen,
 )
@@ -92,14 +94,33 @@ async def _open_settings(pilot):
     await _select(pilot, pilot.app.screen.query_one("OptionList").option_count - 1)
 
 
-async def test_settings_lists_its_three_options(config):
+async def test_settings_lists_its_options(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_settings(pilot)
         assert isinstance(pilot.app.screen, SettingsScreen)
         option_list = pilot.app.screen.query_one("OptionList")
         labels = [str(option.prompt) for option in option_list._options]
-        assert labels == ["Input methods", "Add a language", "Remove a language"]
+        assert labels == [
+            "Input methods",
+            "Add a language",
+            "Remove a language",
+            "Navigation",
+        ]
+
+
+async def test_navigation_shows_the_keys_and_q_goes_back(config):
+    app = VimdiomasApp(config)
+    async with app.run_test() as pilot:
+        await _open_settings(pilot)
+        await _select(pilot, 3)
+        assert isinstance(pilot.app.screen, NavigationScreen)
+        lines = str(pilot.app.screen.query_one(KeyLegend).render()).splitlines()
+        assert [line.split("  ")[0] for line in lines] == [key for key, _ in NAVIGATION_KEYS]
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, SettingsScreen)
 
 
 async def test_input_methods_lists_the_registered_languages(config):

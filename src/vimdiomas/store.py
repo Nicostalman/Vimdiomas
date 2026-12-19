@@ -120,6 +120,17 @@ def walk(root: Path, *, kind: LanguageKind) -> DirNode:
     return node
 
 
+def without(dir_node: DirNode, hidden: set[Path]) -> DirNode:
+    """A copy of `dir_node` with any directory or file in `hidden`, and
+    everything under a hidden directory, left out. Used to hide a pending
+    delete without touching the filesystem."""
+    return DirNode(
+        path=dir_node.path,
+        dirs=[without(d, hidden) for d in dir_node.dirs if d.path not in hidden],
+        files=[f for f in dir_node.files if f.path not in hidden],
+    )
+
+
 def _iter_md_paths(root: Path) -> Iterator[Path]:
     """Every `.md` under `root`, in the same order `_walk` visits them:
     subdirectories recursed depth-first (sorted by name) before a

@@ -87,7 +87,7 @@ class Config:
 @dataclass
 class NotebookConfig:
     """A single language's view of the config, as the notebook screens
-    (Entry, Browse, Inspect Tree, ...) consume it."""
+    (Tree, Browse, ...) consume it."""
 
     tree_root: Path
     language: str

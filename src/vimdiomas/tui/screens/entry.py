@@ -1,4 +1,4 @@
-from dataclasses import dataclass
+from dataclasses import dataclass, replace
 from functools import partial
 from pathlib import Path
 from typing import Callable, Literal
@@ -12,11 +12,9 @@ from textual.binding import Binding
 from textual.containers import Horizontal
 from textual.events import Blur, Focus
 from textual.message import Message
-from textual.widget import Widget
 from textual.widgets import Button, Input, Static, Tree
 from textual.widgets._tree import TreeNode
 
-from vimdiomas.compile import notebook_path_for
 from vimdiomas.config import NotebookConfig
 from vimdiomas.input_method import LatestSwitch, switch_to
 from vimdiomas.models import (
@@ -26,6 +24,7 @@ from vimdiomas.models import (
     Entry,
     Explanation,
     explanation_problem,
+    ordered_categories,
 )
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
@@ -41,26 +40,27 @@ from vimdiomas.store import (
     FileNode,
     SourceReadError,
     read_source,
-    validate_name,
+    without,
     walk,
 )
 from vimdiomas.tui.screens.base import (
-    FooterHint,
+    ConfirmDialog,
+    KeyLegend,
+    ModeBar,
     NoShiftArrowsTree,
     PromptDialog,
-    autocompile_one,
     build_dir_tree,
     file_leaf_label,
     literal,
+    path_after_rename,
 )
 from vimdiomas.tui.screens.panels import (
-    Backpanel,
     ClickToggle,
     ExplanationField,
     Panel,
-    PanelScreen,
     SelectField,
     TextField,
+    sanitise_field_text,
 )
 from vimdiomas.writer import save
 
@@ -93,14 +93,19 @@ FIELD_ORDER = [
 # The reading (pinyin, for Chinese) is auto-filled from the word and only
 # reached with the mouse: it never takes part in tab navigation
 # between fields. The exception is a grammar structure, whose reading is the
-# one thing left to check after the word (`EntryScreen._visible_field_ids`).
+# one thing left to check after the word (`EntryView._visible_field_ids`).
 TAB_SKIP_IDS = {"reading"}
 
-FOOTER_HINT = (
-    "Enter go in · Esc go out · Shift+H/L switch panel · "
-    "Tab next field · Enter on Create: save · "
-    "n/m: new dir/new file · o: grab/drop a category"
-)
+# Only this mode's own keys: the ones that work everywhere are listed in
+# Settings › Navigation.
+LEGEND = [
+    ("d", "delete category"),
+    ("r", "rename category"),
+    ("u", "undo delete / rename"),
+    ("o", "grab / drop category"),
+]
+
+CATEGORY_ACTIONS = {"delete_category", "rename_category", "undo_category"}
 
 
 # One for the whole app: the input source is the machine's, not a field's.
@@ -171,13 +176,77 @@ class NodeData:
     # on a directory.
     dir_path: Path | None = None
 
+    def after_rename(self, old_root: Path, new_root: Path) -> "NodeData":
+        def _follow(path: Path | None) -> Path | None:
+            return None if path is None else path_after_rename(path, old_root, new_root)
+
+        return replace(self, file_path=_follow(self.file_path), dir_path=_follow(self.dir_path))
+
+
+class CategoryChange:
+    """A delete or rename of a category, kept so `u` can take it back.
+
+    It undoes that one change on the file as it is by then, rather than
+    putting the old file back, which would lose whatever was added since."""
+
+    path: Path
+
+    @property
+    def name_before(self) -> str:
+        """The category's name before the change, and after undoing it."""
+        raise NotImplementedError
+
+    def undo(self, deck: Deck) -> str | None:
+        """Undo the change in `deck`, or say why it can't be undone."""
+        raise NotImplementedError
+
+    def remap(self, old_root: Path, new_root: Path) -> None:
+        """Follow a rename of the file, or of a directory above it."""
+        self.path = path_after_rename(self.path, old_root, new_root)
+
+
+@dataclass(eq=False)
+class DeletedCategory(CategoryChange):
+    path: Path
+    category: Category
+    index: int
+
+    @property
+    def name_before(self) -> str:
+        return self.category.name
+
+    def undo(self, deck: Deck) -> str | None:
+        if any(category.name == self.category.name for category in deck.categories):
+            return f"There is a new {self.category.name}: the deleted one can't be restored."
+        deck.categories.insert(self.index, self.category)
+        return None
+
+
+@dataclass(eq=False)
+class RenamedCategory(CategoryChange):
+    path: Path
+    old_name: str
+    new_name: str
+
+    @property
+    def name_before(self) -> str:
+        return self.old_name
+
+    def undo(self, deck: Deck) -> str | None:
+        if any(category.name == self.old_name for category in deck.categories):
+            return f"There is a new {self.old_name}: the rename can't be undone."
+        for category in deck.categories:
+            if category.name == self.new_name:
+                category.name = self.old_name
+                return None
+        return f"{self.new_name} is no longer in {self.path.name}."
+
 
 class EntryTree(NoShiftArrowsTree[NodeData]):
-    """The entry screen's tree: categories/uncategorized/new-category leaves.
+    """Mode 1's tree: categories/uncategorized/new-category leaves.
 
     Keys and aesthetic are inherited from `NoShiftArrowsTree`; this class
-    adds the category-selection semantics specific to the entry screen, the
-    `n`/`m` keys (handled by the screen, as in Inspect Tree) and grab mode.
+    adds grab mode. The other category keys are `EntryView`'s.
 
     Grab mode: `o` on a category picks it up; `j`/`k` (or the arrows) then
     move it among its file's categories of the same kind — a vocabulary one
@@ -196,8 +265,6 @@ class EntryTree(NoShiftArrowsTree[NodeData]):
     BINDINGS = [
         Binding("o", "toggle_grab", "Grab/drop category", show=False),
         Binding("escape", "cancel_grab", "Cancel move", show=False),
-        Binding("n", "screen.new_dir", "New directory", show=False),
-        Binding("m", "screen.new_file", "New file", show=False),
     ]
 
     class CategoriesReordered(Message):
@@ -406,6 +473,13 @@ def _add_file_leaves(tree_node: TreeNode[NodeData], file_node: FileNode) -> None
     )
 
 
+def _is_category(path: Path, name: str) -> Callable[[NodeData], bool]:
+    """Accepts the node of the category called `name` in the file at `path`."""
+    return lambda data: (
+        data.kind == "category" and data.file_path == path and data.category_name == name
+    )
+
+
 def _walk_nodes(node: TreeNode[NodeData]):
     """`node` and every node under it, depth first, in the tree's order."""
     yield node
@@ -429,78 +503,136 @@ def explanation_paragraphs(text: str) -> list[str]:
     return paragraphs
 
 
-class EntryScreen(PanelScreen):
+class EntryView(Horizontal):
+    """Mode 1 of the Tree screen: categories on the left, the form that adds
+    to the one under the cursor on the right.
+
+    Everything here acts on categories; files and directories are modes 2 and
+    3's (`InspectView`). `compile_source` is asked to compile a file every
+    time one is written.
+    """
+
     BINDINGS = [
         Binding("tab", "next_field", "Next field", show=False),
+        Binding("d", "delete_category", "Delete category", show=False),
+        Binding("r", "rename_category", "Rename category", show=False),
+        Binding("u", "undo_category", "Undo", show=False),
     ]
 
-    def __init__(self, config: NotebookConfig) -> None:
+    def __init__(self, config: NotebookConfig, compile_source: Callable[[Path], None]) -> None:
         super().__init__()
         self.config = config
         self.tree_root = config.tree_root
+        self._compile = compile_source
         self._active_target: NodeData | None = None
-        self._dirty_files: set[Path] = set()
+        # The category deletes and renames `u` can still take back, oldest
+        # first. Gone when the screen is left, as a file's are.
+        self._undo: list[CategoryChange] = []
+        # Files and directories deleted in modes 2 and 3 but still on disk.
+        self._hidden: set[Path] = set()
         # The last reading guessed from the word; `_is_hand_edit` compares
         # the field against it.
         self._last_guess = ""
 
-    def on_unmount(self) -> None:
-        self._autocompile_dirty_files()
-
-    def _autocompile_dirty_files(self) -> None:
-        dirty_files = list(self._dirty_files)
-        self._dirty_files.clear()
-        for source_path in dirty_files:
-            notebook_path = notebook_path_for(source_path)
-            self.app.run_worker(
-                partial(
-                    autocompile_one,
-                    self.app,
-                    source_path,
-                    notebook_path,
-                    kind=self.config.kind,
-                ),
-                thread=True,
-                exclusive=False,
-                group="autocompile",
-            )
-
     def compose(self) -> ComposeResult:
-        with Backpanel():
-            with Horizontal():
-                with Panel(id="tree-panel"):
-                    yield EntryTree(f"{self.config.language} notebook", id="entry-tree")
-                with Panel(id="entry-form"):
-                    yield Static("Choose a category", id="target-warning")
-                    yield TextField(placeholder="new category name", id="category-name")
-                    yield SelectField(
-                        "Type", CATEGORY_TYPES, value=DEFAULT_CATEGORY_TYPE, id="category-type"
-                    )
-                    yield ExplanationField(placeholder="Explanation", id="explanation")
-                    yield ClickToggle("Structure", id="structure")
-                    kind = self.config.kind
-                    yield WordInput(placeholder=kind.word_label, id="word")
-                    if kind.has_reading:
-                        yield TextField(placeholder=kind.reading_label, id="reading")
-                    yield TextField(placeholder="Translation", id="translation")
-                    yield TextField(placeholder="Note", id="note")
-                    yield Button("Create", id="create-button")
-                    yield FooterHint(FOOTER_HINT, id="footer-hint")
-
-    @property
-    def focus_chain(self) -> list[Widget]:
-        """The structure toggle is for the mouse: shift+tab skips it too."""
-        return [w for w in super().focus_chain if not isinstance(w, ClickToggle)]
+        with Panel(id="tree-panel", classes="panel tree-panel"):
+            yield ModeBar("vocabulary")
+            yield EntryTree(f"{self.config.language} notebook", id="entry-tree")
+            yield KeyLegend(LEGEND)
+        with Panel(id="entry-form", classes="panel content-panel"):
+            yield Static("Choose a category", id="target-warning")
+            yield TextField(placeholder="new category name", id="category-name")
+            yield SelectField(
+                "Type", CATEGORY_TYPES, value=DEFAULT_CATEGORY_TYPE, id="category-type"
+            )
+            yield ExplanationField(placeholder="Explanation", id="explanation")
+            yield ClickToggle("Structure", id="structure")
+            kind = self.config.kind
+            yield WordInput(placeholder=kind.word_label, id="word")
+            if kind.has_reading:
+                yield TextField(placeholder=kind.reading_label, id="reading")
+            yield TextField(placeholder="Translation", id="translation")
+            yield TextField(placeholder="Note", id="note")
+            yield Button("Create", id="create-button")
 
     def on_mount(self) -> None:
-        super().on_mount()
-        tree = self.query_one("#entry-tree", EntryTree)
-        build_tree(tree, walk(self.tree_root, kind=self.config.kind))
+        self._build_tree()
         self._apply_target_state(None)
 
-    def _rebuild_tree(self, select: Callable[[NodeData], bool] | None = None) -> None:
+    def _build_tree(self) -> None:
+        dir_node = without(walk(self.tree_root, kind=self.config.kind), self._hidden)
+        build_tree(self.query_one("#entry-tree", EntryTree), dir_node)
+
+    # -- changing modes -----------------------------------------------------
+
+    def current_file(self) -> Path | None:
+        """The file the cursor is on or in."""
+        node = self.query_one("#entry-tree", EntryTree).cursor_node
+        return node.data.file_path if node is not None and node.data is not None else None
+
+    def activate(
+        self,
+        file_path: Path | None,
+        *,
+        changed: bool,
+        hidden: set[Path],
+        renames: list[tuple[Path, Path]],
+    ) -> None:
+        """Come back from modes 2 and 3, landing on `file_path`, the file the
+        cursor was on there. `changed` says whether anything was done to the
+        files; `hidden` and `renames` are what. A form with something typed in
+        it keeps its place and its text for as long as its category exists."""
+        tree = self.query_one("#entry-tree", EntryTree)
+        self._hidden = hidden
+        for old_path, new_path in renames:
+            self._follow_rename(old_path, new_path)
+        staying = None if self._form_is_empty() else self._active_target
+
+        def _is_file(data: NodeData) -> bool:
+            return data.kind == "file" and data.file_path == file_path
+
+        if changed:
+            self._rebuild_tree(lambda data: data == staying, _is_file)
+        elif staying is None and file_path not in (None, self.current_file()):
+            node = self._find(_is_file)
+            if node is not None:
+                self._land_on(node)
+            else:
+                # Made outside the app since this tree was built.
+                self._rebuild_tree(_is_file)
+        tree.focus()
+
+    def _follow_rename(self, old_path: Path, new_path: Path) -> None:
+        """Point everything that names a path at where a rename in modes 2
+        and 3 left it, so the files that were open stay open and the form
+        keeps its category."""
+        for change in self._undo:
+            change.remap(old_path, new_path)
+        tree = self.query_one("#entry-tree", EntryTree)
+        for node in _walk_nodes(tree.root):
+            if node.data is not None:
+                node.data = node.data.after_rename(old_path, new_path)
+        if self._active_target is not None:
+            self._active_target = self._active_target.after_rename(old_path, new_path)
+
+    def _find(self, select: Callable[[NodeData], bool]) -> TreeNode[NodeData] | None:
+        tree = self.query_one("#entry-tree", EntryTree)
+        return next(
+            (n for n in _walk_nodes(tree.root) if n.data is not None and select(n.data)), None
+        )
+
+    def _form_is_empty(self) -> bool:
+        return not any(
+            field.value
+            for field_id in FIELD_ORDER
+            if field_id != "category-type"
+            for field in self.query(f"#{field_id}")
+        )
+
+    def _rebuild_tree(self, *selects: Callable[[NodeData], bool]) -> None:
         """Rebuild the tree from disk, keeping open the files that were open,
-        and land on the first node whose data `select` accepts."""
+        and land on the first node whose data the first of `selects` accepts;
+        with none, on the next one's, and in the end on the root."""
         tree = self.query_one("#entry-tree", EntryTree)
         expanded = {
             node.data.file_path
@@ -508,53 +640,38 @@ class EntryScreen(PanelScreen):
             if node.data is not None and node.data.kind == "file" and node.is_expanded
         }
         tree.clear()
-        build_tree(tree, walk(self.tree_root, kind=self.config.kind))
-        target = None
+        self._build_tree()
         for node in _walk_nodes(tree.root):
             data = node.data
-            if data is None:
-                continue
-            if data.kind == "file" and data.file_path in expanded:
+            if data is not None and data.kind == "file" and data.file_path in expanded:
                 node.expand()
-            if target is None and select is not None and select(data):
-                target = node
-        if target is None:
-            self._active_target = None
-            self._clear_form()
-            self._apply_target_state(None)
-            return
-        ancestor = target.parent
+        targets = (self._find(select) for select in selects)
+        self._land_on(next((node for node in targets if node is not None), tree.root))
+
+    def _land_on(self, node: TreeNode[NodeData]) -> None:
+        """Put the cursor on `node`, opening whatever it is inside of, and
+        point the form at it."""
+        ancestor = node.parent
         while ancestor is not None:
             ancestor.expand()
             ancestor = ancestor.parent
-        # As in `_select_category_leaf`: a node added this pass has no line
-        # until the next render.
-        tree.call_after_refresh(tree.move_cursor, target)
+        tree = self.query_one("#entry-tree", EntryTree)
+        # Reading the lines is what gives a node just added its own.
+        _ = tree.last_line
+        tree.move_cursor(node)
+        # The tree says nothing when the cursor stays on the same line, even
+        # if another node is on it now.
+        tree.watch_cursor_line(tree.cursor_line, tree.cursor_line)
+        self._set_target(node.data)
 
-    # -- new directory / new file (n / m) -----------------------------------
+    # -- category keys (d / r / u / o) --------------------------------------
 
-    def _refuse_name(self, name: str) -> bool:
-        """Notify and return `True` if `name` can't be a name in the tree."""
-        problem = validate_name(name)
-        if problem is None:
-            return False
-        self.notify(problem, severity="error", markup=False)
-        return True
-
-    def _report_os_error(self, what: str, exc: OSError) -> None:
-        reason = exc.strerror or str(exc)
-        self.notify(f"{what}: {reason}.", severity="error", markup=False)
-
-    def _target_dir_for_new_file(self) -> Path:
-        """The directory `m` creates into: the cursor's own directory, or the
-        directory of the file the cursor is in or under."""
-        node = self.query_one("#entry-tree", EntryTree).cursor_node
-        data = node.data if node is not None else None
-        if data is None:
-            return self.tree_root
-        if data.kind == "dir":
-            return data.dir_path or self.tree_root
-        return data.file_path.parent
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        # Only on the tree itself: with a form button focused they would act
+        # on a category the user isn't looking at.
+        if action in CATEGORY_ACTIONS:
+            return self.query_one("#entry-tree", EntryTree).has_focus
+        return super().check_action(action, parameters)
 
     def _refuse_while_grabbing(self) -> bool:
         if self.query_one("#entry-tree", EntryTree).grabbing:
@@ -562,63 +679,129 @@ class EntryScreen(PanelScreen):
             return True
         return False
 
-    def action_new_dir(self) -> None:
+    def _category_under_cursor(self, verb: str) -> tuple[NodeData, Deck, int] | None:
+        """The category the cursor is on, with its file freshly parsed and its
+        index in it, or `None` having said why there is none to `verb`. Files
+        and directories are never this mode's to change."""
         if self._refuse_while_grabbing():
+            return None
+        node = self.query_one("#entry-tree", EntryTree).cursor_node
+        data = node.data if node is not None else None
+        if data is None or data.kind != "category":
+            self.notify(f"Only a category can be {verb}.", severity="warning")
+            return None
+        deck = self._read_deck(data)
+        if deck is None:
+            return None
+        # The order the tree lists them in, and the file will be saved in.
+        deck.categories = ordered_categories(deck.categories)
+        found = [i for i, c in enumerate(deck.categories) if c.name == data.category_name]
+        if len(found) != 1:
+            # A file written by hand can repeat a name, and the tree can't
+            # tell the two apart: better none than the wrong one.
+            problem = "appears more than once" if found else "is no longer"
+            self.notify(
+                f"{data.category_name} {problem} in {data.file_path.name}.",
+                severity="error",
+                markup=False,
+            )
+            return None
+        return data, deck, found[0]
+
+    def _save(self, deck: Deck, path: Path) -> None:
+        save(deck, path, kind=self.config.kind)
+        self._compile(path)
+
+    def action_delete_category(self) -> None:
+        found = self._category_under_cursor("deleted")
+        if found is None:
             return
+        data, deck, index = found
+        name = data.category_name
+        count = len(deck.categories[index].entries)
+        noun = "entry" if count == 1 else "entries"
+        contents = f" and its {count} {noun}" if count else ""
+
+        def _handle(confirmed: bool | None) -> None:
+            # Read again: the file may have been edited outside the app while
+            # the dialog was open.
+            found = self._category_under_cursor("deleted") if confirmed else None
+            if found is None:
+                return
+            _, deck, index = found
+            category = deck.categories.pop(index)
+            self._save(deck, data.file_path)
+            self._undo.append(DeletedCategory(data.file_path, category, index))
+            if deck.categories:
+                # The next category, or the one before when it was the last.
+                nearest = deck.categories[min(index, len(deck.categories) - 1)]
+                self._rebuild_tree(_is_category(data.file_path, nearest.name))
+            else:
+                self._rebuild_tree(
+                    lambda d: d.kind == "uncategorized" and d.file_path == data.file_path
+                )
+            self.notify(f"Deleted {name}. Press u to undo.", markup=False)
+
+        self.app.push_screen(ConfirmDialog(f"Delete {name}{contents}?"), _handle)
+
+    def action_rename_category(self) -> None:
+        found = self._category_under_cursor("renamed")
+        if found is None:
+            return
+        data, _, _ = found
+        old_name = data.category_name
 
         def _handle(name: str | None) -> None:
-            if not name or self._refuse_name(name):
+            name = sanitise_field_text(name or "").strip()
+            if not name or name == old_name or self._refuse_category_name(name):
                 return
-            new_path = self.tree_root / name
-            if new_path.exists():
+            found = self._category_under_cursor("renamed")
+            if found is None:
+                return
+            _, deck, index = found
+            if any(category.name == name for category in deck.categories):
                 self.notify(f"{name} already exists.", severity="error", markup=False)
                 return
-            try:
-                new_path.mkdir()
-            except OSError as exc:
-                self._report_os_error(f"Could not create {name}", exc)
-                return
-            self._rebuild_tree(lambda data: data.kind == "dir" and data.dir_path == new_path)
+            deck.categories[index].name = name
+            self._save(deck, data.file_path)
+            self._undo.append(RenamedCategory(data.file_path, old_name, name))
+            self._rebuild_tree(_is_category(data.file_path, name))
+            self.notify(f"{old_name} renamed to {name}.", markup=False)
 
-        self.app.push_screen(PromptDialog("New directory name:"), _handle)
+        self.app.push_screen(PromptDialog("New name:", old_name), _handle)
 
-    def action_new_file(self) -> None:
+    def action_undo_category(self) -> None:
+        """Take back the last delete or rename of a category. One in a file
+        that is itself deleted (modes 2 and 3) waits until it is restored."""
         if self._refuse_while_grabbing():
             return
-        target_dir = self._target_dir_for_new_file()
+        change = next(
+            (c for c in reversed(self._undo) if not self._is_hidden(c.path)), None
+        )
+        if change is None:
+            self.notify("Nothing to undo.", severity="warning")
+            return
+        deck = self._read_deck(NodeData(kind="file", file_path=change.path))
+        if deck is None:
+            return
+        self._undo.remove(change)
+        problem = change.undo(deck)
+        if problem is not None:
+            self.notify(problem, severity="error", markup=False)
+            return
+        self._save(deck, change.path)
+        self._rebuild_tree(_is_category(change.path, change.name_before))
+        self.notify(f"Restored {change.name_before}.", markup=False)
 
-        def _handle(name: str | None) -> None:
-            if not name or self._refuse_name(name):
-                return
-            new_md = target_dir / f"{name}.md"
-            new_pdf = target_dir / f"{name}.pdf"
-            if new_md.exists() or new_pdf.exists():
-                self.notify(f"{name} already exists.", severity="error", markup=False)
-                return
-            try:
-                new_md.write_text(f"# {name}\n", encoding="utf-8")
-            except OSError as exc:
-                self._report_os_error(f"Could not create {name}", exc)
-                return
-            # Compiled on leaving the screen, with every file written here.
-            self._dirty_files.add(new_md)
-            self._rebuild_tree(lambda data: data.kind == "file" and data.file_path == new_md)
-
-        self.app.push_screen(PromptDialog("New file name:"), _handle)
+    def _is_hidden(self, path: Path) -> bool:
+        return any(hidden == path or hidden in path.parents for hidden in self._hidden)
 
     # -- moving a category (o) ----------------------------------------------
 
     @on(EntryTree.CategoriesReordered)
     def _on_categories_reordered(self, event: EntryTree.CategoriesReordered) -> None:
         path = event.file_path
-
-        def _moved(data: NodeData) -> bool:
-            return (
-                data.kind == "category"
-                and data.file_path == path
-                and data.category_name == event.moved
-            )
-
+        _moved = _is_category(path, event.moved)
         deck = self._read_deck(NodeData(kind="file", file_path=path))
         if deck is None:
             # Nothing written: the tree goes back to what the file says.
@@ -634,8 +817,7 @@ class EntryScreen(PanelScreen):
         # Anything the tree didn't list (the file changed since it was
         # read) keeps its place after the rest rather than being lost.
         deck.categories = reordered + remaining
-        save(deck, path, kind=self.config.kind)
-        self._dirty_files.add(path)
+        self._save(deck, path)
         if remaining:
             self._rebuild_tree(_moved)
         self.notify(f"{event.moved} moved.", markup=False)
@@ -644,7 +826,9 @@ class EntryScreen(PanelScreen):
 
     @on(Tree.NodeHighlighted)
     def _on_node_highlighted(self, event: Tree.NodeHighlighted[NodeData]) -> None:
-        data = event.node.data
+        self._set_target(event.node.data)
+
+    def _set_target(self, data: NodeData | None) -> None:
         new_target = data if data is not None and data.kind in VALID_TARGET_KINDS else None
 
         if new_target != self._active_target:
@@ -727,7 +911,7 @@ class EntryScreen(PanelScreen):
         create_button = self.query_one("#create-button", Button)
         if not create_button.disabled:
             chain = chain + ["create-button"]
-        focused = self.focused
+        focused = self.screen.focused
         focused_id = focused.id if focused is not None else None
         if focused_id == "reading":
             after_reading = FIELD_ORDER[FIELD_ORDER.index("reading") + 1 :]
@@ -872,8 +1056,7 @@ class EntryScreen(PanelScreen):
         elif target.kind == "uncategorized":
             deck.uncategorized.append(entry)
 
-        save(deck, path, kind=self.config.kind)
-        self._dirty_files.add(path)
+        self._save(deck, path)
 
         self._clear_form()
         self.notify(f"{word} added successfully!", markup=False)
@@ -917,8 +1100,7 @@ class EntryScreen(PanelScreen):
         if entry is not None:
             category.entries.append(entry)
 
-        save(deck, path, kind=self.config.kind)
-        self._dirty_files.add(path)
+        self._save(deck, path)
 
         self._clear_form()
         self._apply_target_state(target)
@@ -931,6 +1113,19 @@ class EntryScreen(PanelScreen):
         self.notify(message, markup=False)
         self._focus_first_field()
 
+    def _refuse_category_name(self, name: str) -> bool:
+        """Notify and return `True` if `name` would not read back from the
+        file as this category's name."""
+        if name in RESERVED_CATEGORY_NAMES:
+            problem = f"{name} is reserved and can't be a category name."
+        elif name.endswith(GRAMMAR_MARKER):
+            # It would read back as a grammar category with the marker off.
+            problem = f"A category name can't end with {GRAMMAR_MARKER}."
+        else:
+            return False
+        self.notify(problem, severity="error", markup=False)
+        return True
+
     def _create_category(self, target: NodeData) -> None:
         # The name is required: an empty (or whitespace-only) name is a
         # no-op, so a category can't be created without one.
@@ -938,25 +1133,7 @@ class EntryScreen(PanelScreen):
         if not category_name:
             return
 
-        if category_name in RESERVED_CATEGORY_NAMES:
-            # Nothing is read and nothing written: unlike a duplicate there is
-            # no existing category to fall back on, because the heading this
-            # would emit is unreachable by construction.
-            self.notify(
-                f"{category_name} is reserved and can't be a category name.",
-                severity="error",
-                markup=False,
-            )
-            return
-
-        if category_name.endswith(GRAMMAR_MARKER):
-            # Written as a heading, the name would read back as a grammar
-            # category with the marker taken off.
-            self.notify(
-                f"A category name can't end with {GRAMMAR_MARKER}.",
-                severity="error",
-                markup=False,
-            )
+        if self._refuse_category_name(category_name):
             return
 
         grammar = self.query_one("#category-type", SelectField).value == "grammar"
@@ -972,9 +1149,7 @@ class EntryScreen(PanelScreen):
             # instead
             # and nothing is written. It keeps the type it has: the type field
             # only applies to a category this creates.
-            self._select_category_leaf(
-                tree, existing_node, path, category_name, existing_node.data.grammar
-            )
+            self._select_category_leaf(existing_node)
             self.notify(f"{category_name} already exists — selected.", markup=False)
             return
 
@@ -982,8 +1157,7 @@ class EntryScreen(PanelScreen):
         if deck is None:
             return
         deck.categories.append(Category(name=category_name, entries=[], grammar=grammar))
-        save(deck, path, kind=self.config.kind)
-        self._dirty_files.add(path)
+        self._save(deck, path)
 
         # Listed where the file lays it out: a grammar category last, a
         # vocabulary one after the other vocabulary categories, before the
@@ -1008,7 +1182,7 @@ class EntryScreen(PanelScreen):
             ),
             before=before,
         )
-        self._select_category_leaf(tree, new_node, path, category_name, grammar)
+        self._select_category_leaf(new_node)
         self.notify(f"{category_name} added successfully!", markup=False)
 
     @staticmethod
@@ -1027,33 +1201,10 @@ class EntryScreen(PanelScreen):
                 return child
         return None
 
-    def _select_category_leaf(
-        self,
-        tree: EntryTree,
-        node: TreeNode[NodeData],
-        path: Path,
-        category_name: str,
-        grammar: bool,
-    ) -> None:
-        """Land on `node` as the active target, form cleared and focused.
-
-        Shared by the create and the already-exists paths, which differ only in
-        whether anything is written and which leaf they land on.
-        """
-        # A freshly-added node's line number isn't resolved until the next
-        # render pass, so move_cursor() must be deferred or it silently
-        # fails (cursor jumps to the root instead).
-        tree.call_after_refresh(tree.move_cursor, node)
-
-        # Update the form state to match the category right away rather
-        # than waiting on the tree's own (deferred) NodeHighlighted for the
-        # move above — otherwise focus is left on the Create button instead
-        # of moving into the now-visible form, same as landing on any other
-        # valid target. `_on_node_highlighted` still fires once the cursor
-        # move lands, but is a no-op then since the target already matches.
-        self._active_target = NodeData(
-            kind="category", file_path=path, category_name=category_name, grammar=grammar
-        )
+    def _select_category_leaf(self, node: TreeNode[NodeData]) -> None:
+        """Land on `node` with the form cleared and focused. Shared by the
+        create and the already-exists paths, which differ only in whether
+        anything is written and which leaf they land on."""
+        self._land_on(node)
         self._clear_form()
-        self._apply_target_state(self._active_target)
         self._focus_first_field()

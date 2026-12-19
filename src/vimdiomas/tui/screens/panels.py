@@ -525,7 +525,7 @@ class Panel(_ScrollsFocusIntoView, Vertical):
 
     `escape` on an already-focused panel only reaches the backpanel when
     `Backpanel.reachable()` says so: a screen with
-    only one panel (Browse, Inspect Tree) has nothing to gain by climbing
+    only one panel has nothing to gain by climbing
     further, the same reasoning that keeps a flat menu's `escape` from
     reaching the backpanel at all. See `Backpanel.reachable`.
     """
@@ -595,19 +595,22 @@ class Backpanel(_ScrollsFocusIntoView, Container):
 
     **The backpanel is only reachable via `escape` when the screen has more
     than one panel** (`reachable()`): with zero
-    panels (a menu) or exactly one (Browse, Inspect Tree), there's nothing
+    panels (a menu) or exactly one, there's nothing
     to gain by climbing there — no second panel to jump to, nothing else to
     see — so `escape` from the lone panel, or from a menu's content
     directly, does nothing instead. `Panel.action_defocus` and this class's
     own `action_defocus` both check `reachable()` before focusing the
-    backpanel. Only a screen with two or more panels (Entry, and any future
-    multi-panel screen) ever actually reaches it this way.
+    backpanel. Only a screen with two or more panels (Tree, Browse) ever
+    actually reaches it this way.
 
     `enter`/`tab` and the edge-jump actions guard on `self.has_focus` the
     same way `Panel`'s do, raising `SkipAction` rather than returning when
-    it's false — otherwise `tab` bubbling up from a screen's content (Inspect
-    Tree's tree, whose own `tab` binding toggles PDF/MD mode) would be
-    silently swallowed here instead of reaching that binding.
+    it's false — otherwise `tab` bubbling up from a screen's content (a form
+    cycling its own fields) would be silently swallowed here instead of
+    reaching that binding.
+
+    Panels that aren't displayed don't count: the Tree screen holds those of
+    all its modes and shows one mode's at a time.
     """
 
     can_focus = True
@@ -623,13 +626,17 @@ class Backpanel(_ScrollsFocusIntoView, Container):
     ]
 
     def panels(self) -> list[Panel]:
-        return list(self.query(Panel))
+        return [
+            panel
+            for panel in self.query(Panel)
+            if all(node.display for node in panel.ancestors_with_self)
+        ]
 
     def reachable(self) -> bool:
         """Whether `escape` should ever be able to focus this backpanel.
 
         Only true with more than one panel — with zero (a flat menu) or
-        exactly one (Browse, Inspect Tree), there's no second panel to
+        exactly one, there's no second panel to
         jump to and nothing else to see here.
         """
         return len(self.panels()) > 1
@@ -760,7 +767,7 @@ class FormScreen(PanelScreen):
     Left to Textual's default focus-chain cycling, `tab` would visit the
     `Panel` and the `Backpanel` themselves as extra stops, both being
     `can_focus=True` — the same bug class `MenuScreen` guards against with
-    its `tab` no-op, and `BrowseScreen`/`EntryScreen` with their own
+    its `tab` no-op, and `BrowseScreen`/`EntryView` with their own
     field-cycling overrides. A subclass lists its content in tab order via
     `content_ids()`; nothing else is cycled.
 
@@ -813,7 +820,7 @@ class MenuScreen(PanelScreen):
     focus-chain cycling for `tab` moved focus off it and onto the
     `Backpanel` itself (also `can_focus=True`, and part of that chain),
     visibly defocusing the list for no reason — the same class of bug
-    `BrowseScreen`/`EntryScreen`/the wizard's `_WizardStep` already guard
+    `BrowseScreen`/`EntryView`/the wizard's `_WizardStep` already guard
     against with their own `action_next_field` overrides, here with
     nothing to cycle *to* since there's only ever the one widget.
 

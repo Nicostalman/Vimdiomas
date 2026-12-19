@@ -480,7 +480,7 @@ def compile_file(
     Recording lives here, not in `compile_all`: this is
     the one function that produces a PDF, so no path can write one without
     its stamp. Given a `cache` (by `compile_all`, which saves once per run)
-    the stamp goes into that dict; given none (autocompile, Inspect Tree),
+    the stamp goes into that dict; given none (autocompile, opening a PDF),
     the cache file is loaded, updated and saved here. A failed compile
     raises before recording anything, so the next run retries it.
     """
@@ -596,7 +596,7 @@ def unsupported_message(syllables: list[str]) -> str:
 def parse_warning_message(warning: Warning) -> str:
     """One parse warning for the Compile report and the CLI:
     `line N: message`, then the offending line indented beneath it, the shape
-    Inspect Tree's preview uses.
+    the Tree screen's preview uses.
 
     Two lines rather than one because a message can end in a colon of its own
     (`extra column(s) never rendered: junk`), and `…: junk: 你\tni3` is not

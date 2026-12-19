@@ -1,5 +1,5 @@
 """The Settings menu and what is real under it: input methods,
-adding a language and removing one.
+adding a language, removing one, and the list of navigation keys.
 
 Input methods are here because getting them wrong in the wizard is both easy
 (the right answer depends on keyboards the user may not have added yet) and
@@ -20,7 +20,7 @@ from vimdiomas.compile import forget_tree
 from vimdiomas.config import Config, LanguageConfig, save_config
 from vimdiomas.languages import LANGUAGES
 from vimdiomas.store import ensure_tree
-from vimdiomas.tui.screens.base import ConfirmDialog, FooterHint, literal
+from vimdiomas.tui.screens.base import ConfirmDialog, FooterHint, KeyLegend, literal
 from vimdiomas.tui.screens.dependencies import ensure_dependencies
 from vimdiomas.tui.screens.input_methods import (
     INPUT_METHOD_PROMPT,
@@ -30,7 +30,14 @@ from vimdiomas.tui.screens.input_methods import (
     compose_fields,
     read_fields,
 )
-from vimdiomas.tui.screens.panels import Backpanel, FormScreen, MenuOption, MenuScreen, Panel
+from vimdiomas.tui.screens.panels import (
+    Backpanel,
+    FormScreen,
+    MenuOption,
+    MenuScreen,
+    Panel,
+    PanelScreen,
+)
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 
 
@@ -52,10 +59,17 @@ class SettingsScreen(MenuScreen):
                 "Stop using a language. Its notes are kept unless you ask.",
                 id="remove_language",
             ),
+            MenuOption(
+                "Navigation",
+                "The keys that work the same on every screen.",
+                id="navigation",
+            ),
         ]
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
-        if event.option_id == "input_methods":
+        if event.option_id == "navigation":
+            self.app.push_screen(NavigationScreen())
+        elif event.option_id == "input_methods":
             if self.app.config.languages:
                 self.app.push_screen(InputMethodLanguagesScreen())
             else:
@@ -73,6 +87,29 @@ class SettingsScreen(MenuScreen):
             self.app.push_screen(RemoveLanguageScreen())
         else:
             self.app.push_screen(PlaceholderScreen("There is no language to remove."))
+
+
+# The keys every screen shares. What a screen adds of its own is in that
+# screen's legend, not here.
+NAVIGATION_KEYS = [
+    ("j / k", "down / up"),
+    ("gg / G", "first / last line of a tree"),
+    ("Enter", "go in: a panel, an option, a file"),
+    ("Esc", "go out, to the panel around"),
+    ("Shift+H/J/K/L", "from a panel, to the one on that side"),
+    ("Tab", "next field or button"),
+    ("q", "back to the previous screen"),
+]
+
+
+class NavigationScreen(PanelScreen):
+    """The navigation keys, to read: nothing here can be changed."""
+
+    def compose(self) -> ComposeResult:
+        with Backpanel():
+            with Panel(classes="panel wizard-panel"):
+                yield Static("Navigation", classes="wizard-title")
+                yield KeyLegend(NAVIGATION_KEYS)
 
 
 def addable_languages(config: Config) -> list[str]:

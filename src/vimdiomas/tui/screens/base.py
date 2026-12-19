@@ -1,11 +1,14 @@
 import subprocess
+from functools import partial
 from pathlib import Path
-from typing import Callable, TypeVar
+from threading import Lock
+from typing import Callable, Literal, TypeVar
 
 from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
+from textual.events import Key
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static, Tree
 from textual.widgets._tree import TreeNode
@@ -33,6 +36,14 @@ def literal(text: str) -> Text:
     return Text(text)
 
 
+def path_after_rename(path: Path, old_root: Path, new_root: Path) -> Path:
+    """Where `path` is once `old_root`, which may be it or a directory above
+    it, has been renamed to `new_root`."""
+    if path == old_root or old_root in path.parents:
+        return new_root / path.relative_to(old_root)
+    return path
+
+
 WARNING_MARKER = "⚠"
 
 
@@ -42,8 +53,7 @@ def file_leaf_label(file_node: FileNode) -> Text:
 
     The stem goes through `literal()` like every other piece of the user's
     text; the marker is the app's own, appended as a styled run so the two
-    never mix. One helper for both trees, so a file marked in Inspect Tree is
-    marked in Entry too.
+    never mix. One helper for both trees, so a file is marked in every mode.
     """
     label = literal(file_node.path.stem)
     if file_node.warnings:
@@ -72,10 +82,10 @@ def build_dir_tree(
     """Recursively add `dir_node`'s directories and files as children of
     `tree_node`, expanding each directory as it's added.
 
-    Entry and Inspect Tree walk the same `DirNode`/`FileNode` shape but want
-    different node data and different leaves per file (Entry adds
-    category/uncategorized/new-category leaves under a file; Inspect Tree
-    adds the file itself as a leaf) — `make_dir_data` and `on_file` are
+    The Tree screen's two trees walk the same `DirNode`/`FileNode` shape but
+    want different node data and different leaves per file (mode 1 adds
+    category/uncategorized/new-category leaves under a file; modes 2 and 3
+    add the file itself as a leaf) — `make_dir_data` and `on_file` are
     where that per-screen difference lives, so the walk itself is written
     once.
     """
@@ -100,30 +110,85 @@ def autocompile_one(
 
     Runs inside a worker thread owned by `app` (not a screen — a switch to
     another screen must not cancel a compile already in flight), so any
-    UI-touching call must go through `app.call_from_thread`. Shared by Entry
-    and Inspect Tree, whose autocompile-on-change logic was identical apart
-    from the notify message's wording. `kind` is the notebook
-    language's, which the caller already knows.
+    UI-touching call must go through `app.call_from_thread`. `kind` is the
+    notebook language's, which the caller already knows.
+
+    The file can be renamed or deleted while this runs: then there is nothing
+    to report, and a PDF written after it went is removed.
     """
     try:
         compile_file(source_path, notebook_path, kind=kind)
     except (subprocess.CalledProcessError, OSError) as exc:
+        if not source_path.exists():
+            return
         app.call_from_thread(
             app.notify,
             f"Compile failed for {source_path.name}: {exc}",
             severity="error",
             markup=False,
         )
+        return
+    if not source_path.exists():
+        notebook_path.unlink(missing_ok=True)
+
+
+class CompileQueue:
+    """Runs autocompiles one at a time, each file once however many changes
+    it is waiting with.
+
+    Every change to a file asks for a compile, and one takes about a second:
+    two of the same file running at once could finish in either order and
+    leave the older PDF, and two of any files would lose each other's stamp
+    in the staleness cache. `ask` is called on the event loop, and `run` in
+    the thread that does the work; a request already covered by a compile
+    that started after it is skipped."""
+
+    def __init__(self) -> None:
+        self._lock = Lock()
+        self._waiting: set[Path] = set()
+
+    def ask(self, source_path: Path) -> None:
+        self._waiting.add(source_path)
+
+    def run(self, source_path: Path, compile_it: Callable[[], None]) -> None:
+        with self._lock:
+            if source_path not in self._waiting:
+                return
+            self._waiting.discard(source_path)
+            compile_it()
+
+
+# One for the whole app: the staleness cache is one file.
+_COMPILE_QUEUE = CompileQueue()
+
+
+def request_autocompile(
+    app: App,
+    source_path: Path,
+    *,
+    kind: LanguageKind,
+    then: Callable[[Path], None],
+) -> None:
+    """Compile `source_path` in the background, and call `then` with it on the
+    UI thread when that is over, whether or not it compiled."""
+
+    def _compile() -> None:
+        autocompile_one(app, source_path, notebook_path_for(source_path), kind=kind)
+        app.call_from_thread(then, source_path)
+
+    _COMPILE_QUEUE.ask(source_path)
+    app.run_worker(
+        partial(_COMPILE_QUEUE.run, source_path, _compile),
+        thread=True,
+        exclusive=False,
+        group="autocompile",
+    )
 
 
 def open_source_pdf(app: App, source_path: Path, *, kind: LanguageKind) -> None:
     """Open `source_path`'s compiled PDF, compiling it first if it has none.
-    Shared by Inspect Tree (PDF mode) and
-    Browse (both modes) so the two can't drift apart — this is Inspect
-    Tree's own `_open_pdf`, generalised only by taking `kind` as an
-    argument instead of reading it off `self`. A compile failure
-    notifies with the same message Inspect Tree always has and opens
-    nothing."""
+    Shared by the Tree screen's PDF mode and Browse (both modes) so the two
+    can't drift apart. A compile failure notifies and opens nothing."""
     pdf_path = notebook_path_for(source_path)
     if not pdf_path.exists():
         try:
@@ -149,15 +214,29 @@ class VimTree(Tree[TreeDataT]):
     Generic over the node data type, the same way `Tree` itself is — a
     subclass declares its own data (`class EntryTree(VimTree[NodeData])`)
     and is free to add whatever tree-building/selection logic is specific to
-    it. This base carries only what every tree in the app shares: j/k, and
-    the bordered/content-sized/no-horizontal-scroll look in `app.tcss`'s
+    it. This base carries only what every tree in the app shares: j/k, gg/G,
+    and the bordered/content-sized/no-horizontal-scroll look in `app.tcss`'s
     `VimTree` rule.
     """
 
     BINDINGS = [
         Binding("j", "cursor_down", "Down", show=False),
         Binding("k", "cursor_up", "Up", show=False),
+        Binding("G", "scroll_end", "Last line", show=False),
+        Binding("g", "g", "First line (gg)", show=False),
     ]
+
+    # Whether the last key was a `g` still waiting for its second one.
+    _g_pressed = False
+
+    def on_key(self, event: Key) -> None:
+        if event.key != "g":
+            self._g_pressed = False
+
+    def action_g(self) -> None:
+        if self._g_pressed:
+            self.action_scroll_home()
+        self._g_pressed = not self._g_pressed
 
 
 class NoShiftArrowsTree(VimTree[TreeDataT]):
@@ -165,8 +244,7 @@ class NoShiftArrowsTree(VimTree[TreeDataT]):
     sibling jumps) overridden to a no-op, for a tree living inside a `Panel`,
     which claims shift-arrows for panel movement instead: shift-arrows must
     mimic the letter panel-move keys (H/L/J/K) exactly, including doing nothing
-    on content. Used by `EntryTree` and `InspectTree`, the app's two trees that
-    live inside a panel.
+    on content. Used by `EntryTree` and `InspectTree`, the Tree screen's two.
     """
 
     BINDINGS = [
@@ -191,6 +269,52 @@ class FooterHint(Static):
     def __init__(self, text: str, **kwargs) -> None:
         super().__init__(text, **kwargs)
         self.add_class("footer-hint")
+
+
+class KeyLegend(FooterHint):
+    """A legend of keys: one per line, the key in its own column and what it
+    does beside it. `keys` is the app's own text, never the user's."""
+
+    def __init__(self, keys: list[tuple[str, str]], **kwargs) -> None:
+        width = max(len(key) for key, _ in keys)
+        super().__init__(
+            "\n".join(f"[$accent]{key:<{width}}[/]  {action}" for key, action in keys),
+            **kwargs,
+        )
+        self.add_class("key-legend")
+
+
+# The Tree screen's modes, each with the key that enters it and its colour.
+Mode = Literal["vocabulary", "pdf", "md"]
+MODES: list[tuple[str, Mode, str, str]] = [
+    ("1", "vocabulary", "Vocabulary", "$accent"),
+    ("2", "pdf", "PDF", "red"),
+    ("3", "md", "MD", "blue"),
+]
+
+
+class ModeBar(Static):
+    """The line above a tree naming the Tree screen's modes and their keys,
+    the current one lit."""
+
+    def __init__(self, mode: Mode, **kwargs) -> None:
+        super().__init__(**kwargs)
+        self.add_class("mode-bar")
+        self.mode = mode
+
+    @property
+    def mode(self) -> Mode:
+        return self._mode
+
+    @mode.setter
+    def mode(self, mode: Mode) -> None:
+        self._mode = mode
+        self.update(
+            "  ".join(
+                f"[b {color}]{key} {label}[/]" if name == mode else f"{key} {label}"
+                for key, name, label, color in MODES
+            )
+        )
 
 
 class MenuLegend(FooterHint):
