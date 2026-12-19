@@ -3,7 +3,7 @@ from pathlib import Path
 from textual.widgets import OptionList
 
 from vimdiomas.compile import CompileReport, compile_all
-from vimdiomas.config import NotebookConfig
+from vimdiomas.config import Config, NotebookConfig
 from vimdiomas.languages import get_language
 from vimdiomas.store import ensure_tree
 from vimdiomas.tui.screens.base import literal
@@ -11,6 +11,12 @@ from vimdiomas.tui.screens.browse import BrowseScreen
 from vimdiomas.tui.screens.panels import MenuOption, MenuScreen
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 from vimdiomas.tui.screens.tree import TreeScreen
+
+
+def tallest_banner_menu(config: Config) -> int:
+    """How many options the longer of the two menus with a banner has: the
+    landing menu's languages and Settings, or the three below."""
+    return max(len(config.languages) + 1, 3)
 
 
 class MainMenuScreen(MenuScreen):
@@ -25,6 +31,9 @@ class MainMenuScreen(MenuScreen):
         # A tree folder deleted by hand is recreated the next time its
         # notebook is opened.
         ensure_tree(self.app.config.tree_root(self.language))
+
+    def tallest_menu(self) -> int:
+        return tallest_banner_menu(self.app.config)
 
     def menu_options(self) -> list[MenuOption]:
         return [

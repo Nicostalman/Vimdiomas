@@ -831,7 +831,9 @@ class MenuScreen(PanelScreen):
 
     A subclass implements `menu_options()` instead of `compose()`. One that
     sets `SHOW_BANNER` gets the app's name in large letters over the menu,
-    for as long as the window has room for both.
+    for as long as the window has room for both. It says in
+    `tallest_menu()` how many options the longest of those menus has, and
+    the banner stays at that menu's height on all of them.
     """
 
     SHOW_BANNER = False
@@ -844,6 +846,9 @@ class MenuScreen(PanelScreen):
         pass
 
     def menu_options(self) -> list[MenuOption]:
+        raise NotImplementedError
+
+    def tallest_menu(self) -> int:
         raise NotImplementedError
 
     def compose(self) -> ComposeResult:
@@ -872,17 +877,23 @@ class MenuScreen(PanelScreen):
         self._fit_banner()
 
     def _fit_banner(self) -> None:
-        """Show the banner only if the whole menu still fits under it."""
+        """Show the banner only if the tallest menu still fits under it, and
+        leave a shorter one the rows it lacks, below the legend: the whole
+        is centered, so the banner would move with the menu's length."""
         if not self.SHOW_BANNER:
             return
+        tallest = self.tallest_menu()
         border = 2
         # Around the content: the banner's margin (2), the list's padding
         # (2), and the legend with its margin (3).
-        menu_height = self.query_one(VimOptionList).option_count + 7
-        self.query_one(Banner).display = (
+        menu_height = tallest + 7
+        shown = (
             self.size.width >= BANNER_WIDTH + border
             and self.size.height >= BANNER_HEIGHT + menu_height + border
         )
+        self.query_one(Banner).display = shown
+        missing = tallest - self.query_one(VimOptionList).option_count
+        self.query_one(MenuLegend).styles.margin = (1, 0, missing if shown else 0, 0)
 
     def on_mount(self) -> None:
         super().on_mount()

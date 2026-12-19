@@ -9,6 +9,7 @@ from textual.color import Color
 from vimdiomas import tui
 from vimdiomas.config import Config, LanguageConfig
 from vimdiomas.tui.app import VimdiomasApp
+from vimdiomas.languages import LANGUAGES
 from vimdiomas.tui.palette import GREEN, GREY
 from vimdiomas.tui.screens.banner import (
     BANNER_HEIGHT,
@@ -92,3 +93,27 @@ def test_no_colour_is_written_outside_the_palette():
     for path in [*folder.rglob("*.py"), *folder.rglob("*.tcss")]:
         if path.name != "palette.py":
             assert not re.findall(r"#[0-9a-fA-F]{6}\b", path.read_text("utf-8")), path
+
+
+@pytest.mark.parametrize("count", [0, 1, 2, 3, 6])
+async def test_the_banner_stays_put_between_the_two_menus(tmp_path, count):
+    names = [language.name for language in LANGUAGES][:count]
+    assert len(names) == count
+    config = Config(
+        user_name="Nico",
+        root=tmp_path,
+        languages=[LanguageConfig(name=name) for name in names],
+    )
+    app = VimdiomasApp(config)
+    async with app.run_test(size=(120, 40)) as pilot:
+        await pilot.pause()
+        menus = [app.screen]
+        await app.push_screen(MainMenuScreen("Chinese"))
+        await pilot.pause()
+        menus.append(app.screen)
+        assert menus[0].query_one(Banner).region == menus[1].query_one(Banner).region
+        # At the height the longer menu gives it: centered, with no rows to spare.
+        longer = max(menus, key=lambda menu: menu.query_one("OptionList").option_count)
+        above = longer.query_one(Banner).region.y
+        below = 40 - longer.query_one(MenuLegend).region.bottom
+        assert abs(above - below) <= 1
