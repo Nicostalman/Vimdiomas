@@ -383,8 +383,15 @@ class BrowseScreen(PanelScreen):
         # `#results-panel`'s own content size, not `#results`'s: the list is
         # only ever displayed once there are hits, so right when it first
         # becomes visible its own size can still be the stale pre-layout
-        # one (0x0) — the panel around it is visible from the start.
-        width = self.query_one("#results-panel", Panel).content_size.width
+        # one (0x0) — the panel around it is visible from the start. From it
+        # goes what the list puts around a row: its gutter, which counts the
+        # scrollbar (`app.tcss` keeps its place free), and the row's padding.
+        results = self.query_one("#results", OptionList)
+        width = (
+            self.query_one("#results-panel", Panel).content_size.width
+            - results.gutter.width
+            - results.get_component_styles("option-list--option").padding.width
+        )
         return max(width, MINIMUM_RESULTS_WIDTH)
 
     @on(OptionList.OptionSelected, "#results")

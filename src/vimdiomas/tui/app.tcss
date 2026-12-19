@@ -271,9 +271,12 @@ BrowseScreen #results-panel {
     height: 1fr;
 }
 
+/* The scrollbar's place is kept even when there is none, so a row is as wide
+   with few results as with many. */
 BrowseScreen #results {
     height: 1fr;
     border: none;
+    scrollbar-gutter: stable;
 }
 
 BrowseScreen #empty-state {

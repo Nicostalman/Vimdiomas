@@ -6,6 +6,7 @@ from rich.cells import cell_len
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
 from vimdiomas.store import ContentHit
+from vimdiomas.tui.palette import ThemedApp
 from vimdiomas.tui.screens.base import ModeBar
 from vimdiomas.tui.screens.browse import (
     BrowseScreen,
@@ -36,6 +37,10 @@ class _HostApp(App):
         if self._mode is not None:
             screen.mode = self._mode
         self.push_screen(screen)
+
+
+class _StyledHostApp(_HostApp, ThemedApp):
+    """The same with the app's own stylesheet, for what depends on the layout."""
 
 
 @pytest.fixture
@@ -569,6 +574,26 @@ async def test_content_mode_category_rows_and_grammar_entries(content_tree):
         query.value = "he2"
         await pilot.pause()
         assert any("和" in label for label in _labels(pilot.app.screen))
+
+
+@pytest.mark.parametrize("count", [1, 60])
+@pytest.mark.parametrize("width", [60, 80, 120])
+async def test_a_content_row_fills_one_line_with_or_without_a_scrollbar(tmp_path, count, width):
+    (tmp_path / "Food.md").write_text(
+        "# Food\n\n## Meat\n\n" + "牛肉\tniu2rou4\tbeef\n" * count, encoding="utf-8"
+    )
+
+    async with _StyledHostApp(tmp_path).run_test(size=(width, 30)) as pilot:
+        await pilot.pause()
+        pilot.app.screen.query_one("#query", Input).value = "beef"
+        await pilot.pause()
+
+        results = pilot.app.screen.query_one("#results", OptionList)
+        assert results.option_count == count
+        assert results.show_vertical_scrollbar is (count > 1)
+        assert results.virtual_size.height == count
+        # Nothing to spare either: the location ends where the row does.
+        assert results.render_line(0).text.endswith("Food › Meat")
 
 
 async def test_content_mode_no_matches(content_tree):
