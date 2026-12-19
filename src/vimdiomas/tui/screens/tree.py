@@ -1,8 +1,9 @@
-"""The Tree screen: one notebook's files, in three modes.
+"""The Tree screen: one notebook's files, in four modes.
 
 1. Vocabulary: add entries to a category, and work on the categories.
 2. PDF: look at the compiled files, and work on the files.
 3. MD: look at the markdown files, and work on the files.
+4. Flashcards: choose a file to study its vocabulary, on a screen of its own.
 
 What changes a category is mode 1's, and what changes a file or a directory is
 modes 2 and 3's. Each side is a view with its own panels, tree and keys
@@ -31,6 +32,7 @@ class TreeScreen(PanelScreen):
         Binding("1", "set_mode('vocabulary')", "Vocabulary mode", show=False),
         Binding("2", "set_mode('pdf')", "PDF mode", show=False),
         Binding("3", "set_mode('md')", "MD mode", show=False),
+        Binding("4", "set_mode('flashcards')", "Flashcards mode", show=False),
     ]
 
     def __init__(self, config: NotebookConfig) -> None:

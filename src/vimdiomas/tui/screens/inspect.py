@@ -18,6 +18,7 @@ from textual.widgets import Static, Tree
 from textual.widgets._tree import TreeNode
 
 from vimdiomas.compile import notebook_path_for
+from vimdiomas.flashcards import cards_in
 from vimdiomas.languages import LanguageKind
 from vimdiomas.models import Warning
 from vimdiomas.pdf_preview import RasterCache, extract_text, pdftoppm_available
@@ -38,6 +39,7 @@ from vimdiomas.terminal import (
 )
 from vimdiomas.tui.screens.base import (
     ConfirmDialog,
+    FileMode,
     KeyLegend,
     ModeBar,
     NoShiftArrowsTree,
@@ -49,6 +51,7 @@ from vimdiomas.tui.screens.base import (
     literal,
     path_after_rename,
 )
+from vimdiomas.tui.screens.flashcards import FlashcardsMenuScreen, count_text
 from vimdiomas.tui.screens.panels import Panel
 
 NodeKind = Literal["dir", "file"]
@@ -85,8 +88,8 @@ def move(source: Path, target: Path) -> None:
         temporary.rename(source)
         raise
 
-# Only these modes' own keys: the ones that work everywhere are listed in
-# Settings › Navigation.
+# Only modes 2 and 3's own keys: the ones that work everywhere are listed in
+# Settings › Navigation. Mode 4 has none of its own, and so no legend.
 LEGEND = [
     ("d", "delete"),
     ("r", "rename"),
@@ -94,6 +97,9 @@ LEGEND = [
     ("n", "new directory"),
     ("m", "new file"),
 ]
+
+# What changes a file or a directory, which mode 4 doesn't do.
+FILE_ACTIONS = {"delete", "rename", "new_dir", "new_file", "undo"}
 
 NVIM_COMMAND = ["nvim", "-c", "set noexpandtab"]
 
@@ -154,7 +160,7 @@ class PendingDelete:
 
 
 class InspectTree(NoShiftArrowsTree[NodeData]):
-    """Modes 2 and 3's tree: leaves are files themselves, not categories.
+    """Modes 2, 3 and 4's tree: leaves are files themselves, not categories.
 
     Unlike `EntryTree`, no per-file selection semantics are added here — a
     file leaf is opened directly, in whichever mode the screen is in.
@@ -239,6 +245,7 @@ def warnings_text(warnings: list[Warning]) -> Text:
 MSG_SELECT_FILE = "Select a file to preview."
 MSG_NO_PDF = "No compiled PDF for this file."
 MSG_NO_POPPLER = "poppler isn't installed, so there's no PDF preview."
+MSG_NO_CARDS = "No vocabulary in this file."
 MSG_NO_NVIM = "nvim isn't installed, so MD mode can't open files."
 
 
@@ -279,9 +286,10 @@ class PdfPreview(Static):
 
 
 class InspectView(Horizontal):
-    """Modes 2 and 3 of the Tree screen: files on the left, a preview of the
+    """Modes 2, 3 and 4 of the Tree screen: files on the left, a preview of the
     one under the cursor on the right. PDF mode opens a file's PDF in the OS
-    viewer, MD mode opens it in nvim inside the same terminal.
+    viewer, MD mode opens it in nvim inside the same terminal, and Flashcards
+    mode opens its vocabulary as cards on another screen.
 
     Everything here acts on files and directories; categories are mode 1's
     (`EntryView`). Nothing is built until `activate`, and the tree is read
@@ -307,7 +315,7 @@ class InspectView(Horizontal):
         self.tree_root = tree_root
         self.kind = kind
         self._compile = compile_source
-        self.mode: Literal["pdf", "md"] = "pdf"
+        self.mode: FileMode = "pdf"
         # Deletions are aesthetic while this screen is open — hidden from the
         # tree immediately, undoable with `u`, and only actually removed from
         # disk when the screen is unmounted (see `on_unmount`).
@@ -343,9 +351,12 @@ class InspectView(Horizontal):
     def action_nothing(self) -> None:
         pass
 
+    def check_action(self, action: str, parameters: tuple[object, ...]) -> bool | None:
+        return not (self.mode == "flashcards" and action in FILE_ACTIONS)
+
     # -- changing modes -----------------------------------------------------
 
-    def activate(self, mode: Literal["pdf", "md"], file_path: Path | None) -> None:
+    def activate(self, mode: FileMode, file_path: Path | None) -> None:
         """Come from mode 1 into `mode`, landing on `file_path`, the file the
         cursor was on there."""
         self._set_mode(mode)
@@ -355,8 +366,8 @@ class InspectView(Horizontal):
         # near-zero-size image — redo it once real dimensions exist.
         self.call_after_refresh(lambda: self._update_preview(self._preview_data))
 
-    def switch_mode(self, mode: Literal["pdf", "md"]) -> None:
-        """Change between the two modes, on the same tree."""
+    def switch_mode(self, mode: FileMode) -> None:
+        """Change between these modes, on the same tree."""
         self._set_mode(mode)
         self._update_preview(self._preview_data)
 
@@ -467,12 +478,14 @@ class InspectView(Horizontal):
             tree.move_cursor(node)
         self._update_preview(node.data if node is not None else self._cursor_data())
 
-    def _set_mode(self, mode: Literal["pdf", "md"]) -> None:
+    def _set_mode(self, mode: FileMode) -> None:
         self.mode = mode
         tree = self.query_one("#inspect-tree", InspectTree)
         tree.set_class(mode == "pdf", "mode-pdf")
         tree.set_class(mode == "md", "mode-md")
+        tree.set_class(mode == "flashcards", "mode-flashcards")
         self.query_one(ModeBar).mode = mode
+        self.query_one(KeyLegend).display = mode != "flashcards"
 
     @on(Tree.NodeHighlighted)
     def _on_node_highlighted(self, event: Tree.NodeHighlighted[NodeData]) -> None:
@@ -546,6 +559,15 @@ class InspectView(Horizontal):
             self._show_preview_message(literal(text))
             return
 
+        if self.mode == "flashcards":
+            try:
+                cards = cards_in(data.path, kind=self.kind)
+            except SourceReadError as exc:
+                self._show_preview_message(literal(f"{data.path.name} {exc}"))
+                return
+            self._show_preview_message(count_text(len(cards)) if cards else MSG_NO_CARDS)
+            return
+
         pdf_path = notebook_path_for(data.path)
         if not pdf_path.exists():
             self._show_preview_message(MSG_NO_PDF)
@@ -612,8 +634,21 @@ class InspectView(Horizontal):
             return
         if self.mode == "pdf":
             open_source_pdf(self.app, data.path, kind=self.kind)
-        else:
+        elif self.mode == "md":
             self._open_md(data.path)
+        else:
+            self._open_flashcards(data.path)
+
+    def _open_flashcards(self, source_path: Path) -> None:
+        try:
+            cards = cards_in(source_path, kind=self.kind)
+        except SourceReadError as exc:
+            self.app.notify(f"{source_path.name} {exc}", severity="error", markup=False)
+            return
+        if not cards:
+            self.app.notify(MSG_NO_CARDS, severity="warning")
+            return
+        self.app.push_screen(FlashcardsMenuScreen(cards, kind=self.kind))
 
     def _open_md(self, source_path: Path) -> None:
         # nvim is optional (`doctor` says so), so its absence is a message —

@@ -34,6 +34,7 @@ HELD = ORANGE  # the category being moved in mode 1
 FIELD = AZURE  # the field being written in
 MODE_PDF = RED
 MODE_MD = BLUE
+MODE_FLASHCARDS = ORANGE
 
 THEME = Theme(
     name="vimdiomas",
@@ -57,6 +58,7 @@ EXTRA_VARIABLES = {
     "held": HELD,
     "mode-pdf": MODE_PDF,
     "mode-md": MODE_MD,
+    "mode-flashcards": MODE_FLASHCARDS,
 }
 
 

@@ -8,7 +8,7 @@ from rich.text import Text
 from textual.app import App, ComposeResult
 from textual.binding import Binding
 from textual.containers import Vertical
-from textual.events import Key
+from textual.events import Key, Resize
 from textual.screen import ModalScreen
 from textual.widgets import Input, OptionList, Static, Tree
 from textual.widgets._tree import TreeNode
@@ -17,7 +17,7 @@ from vimdiomas.compile import compile_file, failure_message, notebook_path_for
 from vimdiomas.languages import LanguageKind
 from vimdiomas.platform import open_file
 from vimdiomas.store import DirNode, FileNode
-from vimdiomas.tui.palette import ACCENT, MODE_MD, MODE_PDF
+from vimdiomas.tui.palette import ACCENT, MODE_FLASHCARDS, MODE_MD, MODE_PDF
 
 
 def literal(text: str) -> Text:
@@ -85,8 +85,8 @@ def build_dir_tree(
 
     The Tree screen's two trees walk the same `DirNode`/`FileNode` shape but
     want different node data and different leaves per file (mode 1 adds
-    category/uncategorized/new-category leaves under a file; modes 2 and 3
-    add the file itself as a leaf) — `make_dir_data` and `on_file` are
+    category/uncategorized/new-category leaves under a file; modes 2, 3
+    and 4 add the file itself as a leaf) — `make_dir_data` and `on_file` are
     where that per-screen difference lives, so the walk itself is written
     once.
     """
@@ -277,26 +277,36 @@ class KeyLegend(FooterHint):
     does beside it. `keys` is the app's own text, never the user's."""
 
     def __init__(self, keys: list[tuple[str, str]], **kwargs) -> None:
-        width = max(len(key) for key, _ in keys)
-        super().__init__(
-            "\n".join(f"[$accent]{key:<{width}}[/]  {action}" for key, action in keys),
-            **kwargs,
-        )
+        super().__init__(self._text(keys), **kwargs)
         self.add_class("key-legend")
+
+    @staticmethod
+    def _text(keys: list[tuple[str, str]]) -> str:
+        width = max(len(key) for key, _ in keys)
+        return "\n".join(f"[$accent]{key:<{width}}[/]  {action}" for key, action in keys)
+
+    def show_keys(self, keys: list[tuple[str, str]]) -> None:
+        """List `keys` instead, for a window whose keys change."""
+        self.update(self._text(keys))
 
 
 # The Tree screen's modes, each with the key that enters it and its colour.
-Mode = Literal["vocabulary", "pdf", "md"]
+FileMode = Literal["pdf", "md", "flashcards"]
+Mode = Literal["vocabulary"] | FileMode
 MODES: list[tuple[str, Mode, str, str]] = [
     ("1", "vocabulary", "Vocabulary", ACCENT),
     ("2", "pdf", "PDF", MODE_PDF),
     ("3", "md", "MD", MODE_MD),
+    ("4", "flashcards", "Flashcards", MODE_FLASHCARDS),
 ]
 
 
 class ModeBar(Static):
     """The line above a tree naming the Tree screen's modes and their keys,
-    the current one lit."""
+    the current one lit. In a panel too narrow for all of them it goes on to
+    another line, between one mode and the next."""
+
+    GAP = "  "
 
     def __init__(self, mode: Mode, **kwargs) -> None:
         super().__init__(**kwargs)
@@ -310,12 +320,23 @@ class ModeBar(Static):
     @mode.setter
     def mode(self, mode: Mode) -> None:
         self._mode = mode
-        self.update(
-            "  ".join(
-                f"[b {color}]{key} {label}[/]" if name == mode else f"{key} {label}"
-                for key, name, label, color in MODES
-            )
-        )
+        self._show_modes()
+
+    def on_resize(self, event: Resize) -> None:
+        self._show_modes()
+
+    def _show_modes(self) -> None:
+        available = self.content_size.width
+        text, used = "", 0
+        for key, name, label, color in MODES:
+            plain = f"{key} {label}"
+            if text and available and used + len(self.GAP) + len(plain) > available:
+                text, used = text + "\n", 0
+            elif text:
+                text, used = text + self.GAP, used + len(self.GAP)
+            text += f"[b {color}]{plain}[/]" if name == self._mode else plain
+            used += len(plain)
+        self.update(text)
 
 
 class MenuLegend(FooterHint):
