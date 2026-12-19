@@ -6,6 +6,7 @@ from rich.cells import cell_len
 
 from vimdiomas.languages import ALPHABETICAL, CHARACTER_PHONETIC
 from vimdiomas.store import ContentHit
+from vimdiomas.tui.screens.base import KeyLegend
 from vimdiomas.tui.screens.browse import (
     BrowseScreen,
     format_row,
@@ -21,13 +22,21 @@ from textual.widgets import Input, OptionList, Static
 
 
 class _HostApp(App):
-    def __init__(self, tree_root: Path, *, kind=CHARACTER_PHONETIC) -> None:
+    """Browse on its own, in the mode it opens in unless told another."""
+
+    def __init__(
+        self, tree_root: Path, *, kind=CHARACTER_PHONETIC, mode: str | None = None
+    ) -> None:
         super().__init__()
+        self._mode = mode
         self._tree_root = tree_root
         self._kind = kind
 
     def on_mount(self) -> None:
-        self.push_screen(BrowseScreen(self._tree_root, kind=self._kind))
+        screen = BrowseScreen(self._tree_root, kind=self._kind)
+        if self._mode is not None:
+            screen.mode = self._mode
+        self.push_screen(screen)
 
 
 @pytest.fixture
@@ -82,14 +91,14 @@ async def test_paths_with_tag_only_includes_compiled_files(tree):
 
 
 async def test_unfiltered_lists_all_notebook_pdfs(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         labels = _labels(pilot.app.screen)
         assert set(labels) == {"Vocabulary/Food.pdf", "Grammar/Asking for directions.pdf"}
 
 
 async def test_filename_filter_ranks_via_fuzzy(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         pilot.app.screen.query_one("#query").value = "Food"
         await pilot.pause()
@@ -98,7 +107,7 @@ async def test_filename_filter_ranks_via_fuzzy(tree):
 
 
 async def test_tag_filter_excludes_untagged_and_uncompiled(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         pilot.app.screen.query_one("#tag-filter").value = "C1 exam"
         await pilot.pause()
@@ -107,7 +116,7 @@ async def test_tag_filter_excludes_untagged_and_uncompiled(tree):
 
 
 async def test_combined_filename_and_tag_filter(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         # "Vocabulary/Food" isn't a fuzzy subsequence of the other candidate,
         # so this genuinely tests the filename+tag intersection rather than
@@ -120,7 +129,7 @@ async def test_combined_filename_and_tag_filter(tree):
 
 
 async def test_no_matches_shows_empty_state(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         pilot.app.screen.query_one("#tag-filter").value = "nonexistent"
         await pilot.pause()
@@ -134,7 +143,7 @@ async def test_capital_l_from_results_panel_does_nothing(tree):
     # starts outside any Input (a focused Input intercepts it as a keystroke
     # instead - see test_shift_left_from_input_does_not_switch_panel for
     # that case). One panel, so there's nowhere to switch to.
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         results = pilot.app.screen.query_one("#results", OptionList)
         results.focus()
@@ -146,7 +155,7 @@ async def test_capital_l_from_results_panel_does_nothing(tree):
 
 
 async def test_shift_left_from_input_does_not_switch_panel(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         tag_filter = pilot.app.screen.query_one("#tag-filter")
         tag_filter.focus()
@@ -158,7 +167,7 @@ async def test_shift_left_from_input_does_not_switch_panel(tree):
 
 
 async def test_panels_stack_query_then_results_then_tag(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         query_panel = pilot.app.screen.query_one("#query-panel", Panel)
@@ -168,7 +177,7 @@ async def test_panels_stack_query_then_results_then_tag(tree):
 
 
 async def test_escape_from_tag_filter_focuses_panel(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
         tag_filter.focus()
@@ -184,9 +193,8 @@ async def test_escape_from_tag_filter_focuses_panel(tree):
 
 
 async def test_j_k_move_between_the_three_panels(tree):
-    # J/K only engage once a Panel (not its content) has focus -- escape up
-    # to it first, same as any other panel-move key.
-    app = _HostApp(tree)
+    # From a panel itself, which a field has to climb to with escape.
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         await pilot.press("escape")
@@ -205,8 +213,34 @@ async def test_j_k_move_between_the_three_panels(tree):
         assert pilot.app.focused is tag_filter
 
 
-async def test_q_from_a_filter_field_types_q(tree):
+@pytest.mark.parametrize(
+    ("key", "target"),
+    [("J", "tag-filter"), ("shift+down", "tag-filter"), ("K", "query"), ("shift+up", "query")],
+)
+async def test_shift_jk_leave_the_results_without_escape(tree, key, target):
+    app = _HostApp(tree, mode="filename")
+    async with app.run_test() as pilot:
+        pilot.app.screen.query_one("#results", OptionList).focus()
+        await pilot.pause()
+
+        await pilot.press(key)
+        await pilot.pause()
+        assert pilot.app.focused is pilot.app.screen.query_one(f"#{target}")
+
+
+async def test_capital_j_in_a_field_is_a_letter(tree):
     app = _HostApp(tree)
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        query = pilot.app.screen.query_one("#query", Input)
+        await pilot.press("J")
+        await pilot.pause()
+        assert pilot.app.focused is query
+        assert query.value == "J"
+
+
+async def test_q_from_a_filter_field_types_q(tree):
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
         tag_filter.focus()
@@ -218,7 +252,7 @@ async def test_q_from_a_filter_field_types_q(tree):
 
 
 async def test_q_from_results_pops_the_screen(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         results = pilot.app.screen.query_one("#results", OptionList)
         results.focus()
@@ -230,7 +264,7 @@ async def test_q_from_results_pops_the_screen(tree):
 
 
 async def test_opening_highlights_the_first_result(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         results = pilot.app.screen.query_one("#results", OptionList)
@@ -238,7 +272,7 @@ async def test_opening_highlights_the_first_result(tree):
 
 
 async def test_filtering_highlights_the_first_result(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         pilot.app.screen.query_one("#query").value = "Food"
         await pilot.pause()
@@ -249,20 +283,20 @@ async def test_filtering_highlights_the_first_result(tree):
 # -- M3 · Search by content: tab toggles the mode --------------------------
 
 
-async def test_opening_starts_in_filename_mode(tree):
+async def test_opening_starts_in_content_mode(tree):
     app = _HostApp(tree)
     async with app.run_test() as pilot:
         await pilot.pause()
         badge = pilot.app.screen.query_one("#mode-badge", Static)
-        assert str(badge.render()) == "FILENAME MODE"
-        assert badge.has_class("mode-filename")
+        assert str(badge.render()) == "CONTENT MODE"
+        assert badge.has_class("mode-content")
         query = pilot.app.screen.query_one("#query", Input)
-        assert query.placeholder == "Filter by filename"
+        assert query.placeholder == "Search entries and categories"
 
 
 @pytest.mark.parametrize("focus_id", ["query", "tag-filter", "results"])
 async def test_tab_toggles_mode_and_keeps_focus(tree, focus_id):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         focused = pilot.app.screen.query_one(f"#{focus_id}")
@@ -277,8 +311,8 @@ async def test_tab_toggles_mode_and_keeps_focus(tree, focus_id):
         assert badge.has_class("mode-content")
         query = pilot.app.screen.query_one("#query", Input)
         assert query.placeholder == "Search entries and categories"
-        footer = pilot.app.screen.query_one("#footer-hint", Static)
-        assert "search by filename" in str(footer.render())
+        legend = pilot.app.screen.query_one(KeyLegend)
+        assert "search by filename" in str(legend.render())
         if focus_id != "results":
             # The results list is empty in content mode (no query typed
             # yet), so it cannot keep focus (next test covers that case).
@@ -286,7 +320,7 @@ async def test_tab_toggles_mode_and_keeps_focus(tree, focus_id):
 
 
 async def test_tab_from_results_into_an_empty_mode_focuses_query(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         results = pilot.app.screen.query_one("#results", OptionList)
@@ -301,7 +335,7 @@ async def test_tab_from_results_into_an_empty_mode_focuses_query(tree):
 
 
 async def test_tab_on_a_focused_panel_focuses_content_instead_of_toggling(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         await pilot.press("escape")
@@ -317,7 +351,7 @@ async def test_tab_on_a_focused_panel_focuses_content_instead_of_toggling(tree):
 
 
 async def test_query_text_is_kept_across_a_mode_toggle(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         query = pilot.app.screen.query_one("#query", Input)
         query.value = "你好"
@@ -329,25 +363,25 @@ async def test_query_text_is_kept_across_a_mode_toggle(tree):
         assert pilot.app.screen.query_one("#query", Input).value == "你好"
 
 
-async def test_reopening_browse_starts_in_filename_mode_again(tree):
+async def test_reopening_browse_starts_in_content_mode_again(tree):
     app = _HostApp(tree)
     async with app.run_test() as pilot:
         await pilot.press("tab")
         await pilot.pause()
-        assert pilot.app.screen.mode == "content"
+        assert pilot.app.screen.mode == "filename"
 
         pilot.app.pop_screen()
         await pilot.pause()
         pilot.app.push_screen(BrowseScreen(tree, kind=CHARACTER_PHONETIC))
         await pilot.pause()
-        assert pilot.app.screen.mode == "filename"
+        assert pilot.app.screen.mode == "content"
 
 
 # -- M3 · Search by content: enter moves between fields ---------------------
 
 
 async def test_enter_in_query_focuses_results_when_present(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         await pilot.press("enter")
@@ -357,7 +391,7 @@ async def test_enter_in_query_focuses_results_when_present(tree):
 
 
 async def test_enter_in_query_focuses_tag_filter_without_results(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         query = pilot.app.screen.query_one("#query", Input)
         query.value = "nothing matches this"
@@ -373,7 +407,7 @@ async def test_enter_in_query_focuses_tag_filter_without_results(tree):
 
 async def test_enter_in_tag_filter_does_nothing_with_results(tree):
     # The tag field is the last panel, so there is no next one to move to.
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         await pilot.pause()
         tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
@@ -386,7 +420,7 @@ async def test_enter_in_tag_filter_does_nothing_with_results(tree):
 
 
 async def test_enter_in_tag_filter_does_nothing_without_results(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
         tag_filter.value = "nonexistent"
@@ -400,7 +434,7 @@ async def test_enter_in_tag_filter_does_nothing_without_results(tree):
 
 
 async def test_selecting_a_result_opens_it(tree):
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     with patch("vimdiomas.tui.screens.browse.open_file") as mock_open_file:
         async with app.run_test() as pilot:
             results = pilot.app.screen.query_one("#results", OptionList)
@@ -421,7 +455,7 @@ async def test_bracket_filenames_are_listed_literally(tmp_path):
     tree_root.mkdir()
     (tree_root / "[b]x.md").write_text("# [b]x\n", encoding="utf-8")
     (tree_root / "[b]x.pdf").write_bytes(b"%PDF fake")
-    app = _HostApp(tree_root)
+    app = _HostApp(tree_root, mode="filename")
     async with app.run_test() as pilot:
         results = pilot.app.screen.query_one("#results", OptionList)
         # What is drawn, not just what is stored: an OptionList parses a `str`
@@ -575,7 +609,6 @@ def content_tree(tmp_path):
 async def test_empty_query_shows_the_content_hint(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         empty = pilot.app.screen.query_one("#empty-state", Static)
         assert empty.display is True
@@ -586,7 +619,6 @@ async def test_empty_query_shows_the_content_hint(content_tree):
 async def test_content_mode_hanzi_pinyin_and_translation_find_the_same_entry(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         query = pilot.app.screen.query_one("#query", Input)
 
@@ -603,7 +635,6 @@ async def test_content_mode_hanzi_pinyin_and_translation_find_the_same_entry(con
 async def test_content_mode_category_rows_and_grammar_entries(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         query = pilot.app.screen.query_one("#query", Input)
 
@@ -623,7 +654,6 @@ async def test_content_mode_category_rows_and_grammar_entries(content_tree):
 async def test_content_mode_no_matches(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         query = pilot.app.screen.query_one("#query", Input)
         query.value = "xyznonexistent"
@@ -638,7 +668,6 @@ async def test_content_mode_no_matches(content_tree):
 async def test_content_mode_tag_filter_limits_hits(content_tree):
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         query = pilot.app.screen.query_one("#query", Input)
         tag_filter = pilot.app.screen.query_one("#tag-filter", Input)
@@ -657,7 +686,6 @@ async def test_enter_on_an_entry_result_opens_its_compiled_pdf(content_tree):
     app = _HostApp(content_tree)
     with patch("vimdiomas.tui.screens.base.open_file") as mock_open_file:
         async with app.run_test() as pilot:
-            await pilot.press("tab")
             await pilot.pause()
             query = pilot.app.screen.query_one("#query", Input)
             query.value = "你好"
@@ -684,7 +712,6 @@ async def test_enter_on_an_uncompiled_result_compiles_then_opens(content_tree, m
     app = _HostApp(content_tree)
     with patch("vimdiomas.tui.screens.base.open_file") as mock_open_file:
         async with app.run_test() as pilot:
-            await pilot.press("tab")
             await pilot.pause()
             query = pilot.app.screen.query_one("#query", Input)
             query.value = "linking"
@@ -715,7 +742,6 @@ async def test_enter_on_a_result_from_a_file_that_fails_to_compile_notifies(cont
     app = _HostApp(content_tree)
     with patch("vimdiomas.tui.screens.base.open_file") as mock_open_file:
         async with app.run_test() as pilot:
-            await pilot.press("tab")
             await pilot.pause()
             query = pilot.app.screen.query_one("#query", Input)
             query.value = "linking"
@@ -743,7 +769,7 @@ async def test_tag_filter_skips_an_unreadable_file_in_filename_mode(tree):
     (tree / "Vocabulary" / "0-Bad.md").write_bytes(b"# Bad\n\xff\n")
     (tree / "Vocabulary" / "0-Bad.pdf").write_bytes(b"%PDF fake")
 
-    app = _HostApp(tree)
+    app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
         pilot.app.screen.query_one("#tag-filter").value = "food"
         await pilot.pause()
@@ -758,7 +784,6 @@ async def test_tag_filter_skips_an_unreadable_file_in_content_mode(content_tree)
 
     app = _HostApp(content_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         pilot.app.screen.query_one("#query", Input).value = "ni"
         pilot.app.screen.query_one("#tag-filter", Input).value = "greeting"
@@ -773,7 +798,6 @@ async def test_enter_on_a_result_whose_source_went_bad_notifies(content_tree):
     app = _HostApp(content_tree)
     with patch("vimdiomas.tui.screens.base.open_file") as mock_open_file:
         async with app.run_test() as pilot:
-            await pilot.press("tab")
             await pilot.pause()
             pilot.app.screen.query_one("#query", Input).value = "linking"
             await pilot.pause()
@@ -799,7 +823,6 @@ async def test_content_mode_bracket_row_shows_literal_brackets(tmp_path):
 
     app = _HostApp(root)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         query = pilot.app.screen.query_one("#query", Input)
         query.value = "[b]x"
@@ -820,7 +843,6 @@ async def test_german_tree_content_mode_word_and_translation(tmp_path):
 
     app = _HostApp(root, kind=ALPHABETICAL)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
         await pilot.pause()
         query = pilot.app.screen.query_one("#query", Input)
 

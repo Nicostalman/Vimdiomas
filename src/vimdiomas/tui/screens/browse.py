@@ -13,8 +13,8 @@ from vimdiomas.languages import LanguageKind
 from vimdiomas.pinyin import display_grammar_reading, display_reading
 from vimdiomas.platform import open_file
 from vimdiomas.store import ContentHit, ContentIndex, fuzzy, search_content, tag_index
-from vimdiomas.tui.screens.base import FooterHint, VimOptionList, literal, open_source_pdf
-from vimdiomas.tui.screens.panels import Backpanel, Panel, PanelScreen, TextField
+from vimdiomas.tui.screens.base import KeyLegend, VimOptionList, literal, open_source_pdf
+from vimdiomas.tui.screens.panels import Backpanel, Direction, Panel, PanelScreen, TextField
 
 EMPTY_MESSAGE = "No matches."
 CONTENT_HINT = "Type to search entries and categories."
@@ -22,14 +22,13 @@ CONTENT_HINT = "Type to search entries and categories."
 MODE_LABEL_FILENAME = "FILENAME MODE"
 MODE_LABEL_CONTENT = "CONTENT MODE"
 
-FOOTER_HINT_FILENAME = (
-    "Tab: search by content · Enter: next field / open PDF"
-    " · Esc then J/K: move between panels"
-)
-FOOTER_HINT_CONTENT = (
-    "Tab: search by filename · Enter: next field / open PDF"
-    " · Esc then J/K: move between panels"
-)
+# The screen's own keys; the ones every screen shares are in Settings.
+_LEGEND_SHARED = [
+    ("Enter", "go to the results / open the PDF"),
+    ("Shift+J/K", "from the results, to the panel below / above"),
+]
+LEGEND_FILENAME = [("Tab", "search by content"), *_LEGEND_SHARED]
+LEGEND_CONTENT = [("Tab", "search by filename"), *_LEGEND_SHARED]
 
 PLACEHOLDER_FILENAME = "Filter by filename"
 PLACEHOLDER_CONTENT = "Search entries and categories"
@@ -228,6 +227,20 @@ def _hard_clamp(text: Text, width: int) -> Text:
     return clamped
 
 
+class ResultsList(VimOptionList):
+    """Browse's results. Shift with j or k leaves for the panel below or above
+    straight from the list, with no `escape` first: the list has no use of its
+    own for those keys, unlike the fields, where J and K are letters."""
+
+    BINDINGS = [
+        Binding("J,shift+down", "leave('down')", "Panel down", show=False),
+        Binding("K,shift+up", "leave('up')", "Panel up", show=False),
+    ]
+
+    def action_leave(self, direction: Direction) -> None:
+        self.query_ancestor(Panel).move(direction)
+
+
 class BrowseScreen(PanelScreen):
     BINDINGS = [
         Binding("tab", "toggle_mode", "Toggle mode", show=False),
@@ -237,25 +250,25 @@ class BrowseScreen(PanelScreen):
         super().__init__()
         self.tree_root = tree_root
         self.kind = kind
-        self.mode: str = "filename"
+        self.mode: str = "content"
         self._content_index = ContentIndex()
         self._content_hits: list[ContentHit] = []
 
     def compose(self) -> ComposeResult:
         with Backpanel():
             with Panel(id="query-panel"):
-                yield TextField(placeholder=PLACEHOLDER_FILENAME, id="query")
+                yield TextField(id="query")
             with Panel(id="results-panel"):
-                yield Static(MODE_LABEL_FILENAME, id="mode-badge", classes="mode-filename")
-                yield VimOptionList(id="results")
+                yield Static(id="mode-badge")
+                yield ResultsList(id="results")
                 yield Static(EMPTY_MESSAGE, id="empty-state")
-                yield FooterHint(FOOTER_HINT_FILENAME, id="footer-hint")
+                yield KeyLegend(LEGEND_CONTENT)
             with Panel(id="tag-panel"):
                 yield TextField(placeholder="Filter by tag", id="tag-filter")
 
     def on_mount(self) -> None:
         super().on_mount()
-        self._refresh_results()
+        self._apply_mode()
 
     def on_resize(self, event: events.Resize) -> None:
         self._refresh_results()
@@ -282,8 +295,8 @@ class BrowseScreen(PanelScreen):
         badge.set_class(not is_filename, "mode-content")
         badge.update(MODE_LABEL_FILENAME if is_filename else MODE_LABEL_CONTENT)
 
-        self.query_one("#footer-hint", FooterHint).update(
-            FOOTER_HINT_FILENAME if is_filename else FOOTER_HINT_CONTENT
+        self.query_one(KeyLegend).show_keys(
+            LEGEND_FILENAME if is_filename else LEGEND_CONTENT
         )
         self._refresh_results()
 

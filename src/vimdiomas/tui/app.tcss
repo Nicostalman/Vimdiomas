@@ -220,8 +220,10 @@ TextField {
     color: $text-muted;
 }
 
-/* Under the tree, always in view: the tree scrolls, not the panel. */
-.tree-panel .key-legend {
+/* Under the tree or the results, always in view: they scroll, not the
+   panel. */
+.tree-panel .key-legend,
+BrowseScreen .key-legend {
     padding: 0 1;
     margin-top: 1;
 }
@@ -262,6 +264,11 @@ BrowseScreen #tag-panel TextField {
     margin-bottom: 0;
 }
 
+/* Alone in its panel, whose frame already says where the focus is. */
+BrowseScreen TextField:focus {
+    border: tall $border-blurred;
+}
+
 BrowseScreen #results-panel {
     height: 1fr;
 }
@@ -272,6 +279,7 @@ BrowseScreen #results {
 }
 
 BrowseScreen #empty-state {
+    height: 1fr;
     color: $text-muted;
     padding: 1 2;
 }
