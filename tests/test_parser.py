@@ -572,3 +572,14 @@ def test_any_other_two_field_row_is_still_reported(heading, row):
     deck, warnings = parse(f"# G\n\n{heading}\n\n{row}\n", "G", kind=CHARACTER_PHONETIC)
     assert [w.message for w in warnings] == ["unrecognized line"]
     assert deck.categories[0].entries == []
+
+
+def test_a_subtitle_is_a_paragraph_of_its_own_and_survives_a_rewrite():
+    text = "# G\n\n## Use [grammar]\n\nOne\ntwo\n* Sub\nthree\nfour\n*Other\n*Third\n"
+    deck, warnings = parse(text, "G", kind=CHARACTER_PHONETIC)
+    expected = ["One two", "* Sub", "three four", "*Other", "*Third"]
+    assert warnings == []
+    assert [item.text for item in deck.categories[0].entries] == expected
+
+    again, _ = parse(write(deck, kind=CHARACTER_PHONETIC), "G", kind=CHARACTER_PHONETIC)
+    assert [item.text for item in again.categories[0].entries] == expected

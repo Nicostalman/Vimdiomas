@@ -392,7 +392,7 @@ class DependenciesScreen(_WizardStep):
         # verified by hand, this silently popped back to that empty
         # default screen (an unresponsive blank app) instead of exiting.
         # Confirmed first — aborting loses all progress, the same
-        # "are you sure" treatment Inspect Tree's delete already gets.
+        # "are you sure" treatment the Tree screen's delete already gets.
         if isinstance(self.focused, Input):
             return
 

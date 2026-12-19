@@ -8,10 +8,9 @@ from vimdiomas.languages import get_language
 from vimdiomas.store import ensure_tree
 from vimdiomas.tui.screens.base import literal
 from vimdiomas.tui.screens.browse import BrowseScreen
-from vimdiomas.tui.screens.entry import EntryScreen
-from vimdiomas.tui.screens.inspect import InspectTreeScreen
 from vimdiomas.tui.screens.panels import MenuOption, MenuScreen
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
+from vimdiomas.tui.screens.tree import TreeScreen
 
 
 class MainMenuScreen(MenuScreen):
@@ -28,14 +27,9 @@ class MainMenuScreen(MenuScreen):
     def menu_options(self) -> list[MenuOption]:
         return [
             MenuOption(
-                "Enter vocabulary",
-                "Add a word or a grammar point to a file, under a category.",
-                id="enter_vocabulary",
-            ),
-            MenuOption(
-                "Inspect tree",
-                "Walk your files: preview them, open in Neovim, rename, delete.",
-                id="inspect_tree",
+                "Tree",
+                "Add words and grammar, and look at your files and change them.",
+                id="tree",
             ),
             MenuOption(
                 "Browse",
@@ -51,8 +45,7 @@ class MainMenuScreen(MenuScreen):
 
     def on_option_list_option_selected(self, event: OptionList.OptionSelected) -> None:
         handler = {
-            "enter_vocabulary": self._enter_vocabulary,
-            "inspect_tree": self._inspect_tree,
+            "tree": self._tree,
             "browse": self._browse,
             "compile": self._compile,
         }[event.option_id]
@@ -60,7 +53,7 @@ class MainMenuScreen(MenuScreen):
 
     def _notebook_config(self) -> NotebookConfig:
         # Rebuilt per screen push rather than cached, so a change made in
-        # Settings › Input methods reaches the next Entry screen without a
+        # Settings › Input methods reaches the next Tree screen without a
         # relaunch.
         entry = self.app.config.language(self.language)
         return NotebookConfig(
@@ -71,8 +64,8 @@ class MainMenuScreen(MenuScreen):
             translation_input_method=entry.translation_input_method if entry else "",
         )
 
-    def _enter_vocabulary(self) -> None:
-        self.app.push_screen(EntryScreen(self._notebook_config()))
+    def _tree(self) -> None:
+        self.app.push_screen(TreeScreen(self._notebook_config()))
 
     def _browse(self) -> None:
         config = self._notebook_config()
@@ -84,10 +77,6 @@ class MainMenuScreen(MenuScreen):
         report = compile_all(config.tree_root, kind=config.kind, force=False)
         # Literal: the paths are the user's, and the error tail is LaTeX.
         self.app.push_screen(PlaceholderScreen(literal(compile_summary(report))))
-
-    def _inspect_tree(self) -> None:
-        config = self._notebook_config()
-        self.app.push_screen(InspectTreeScreen(config.tree_root, kind=config.kind))
 
 
 def compile_summary(report: CompileReport) -> str:

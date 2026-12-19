@@ -1,5 +1,28 @@
 # Vimdiomas
 
+## Names for the parts of the interface
+
+Use these words, with the user and in the code:
+
+- **Panel** (*panel*): whatever can be framed in orange. The Tree screen has
+  three: the one at the back (`Backpanel`), the left one with the tree and the
+  right one with the form or the preview (`Panel`).
+- **Menu** (*menú*): a list of options to choose from, such as Tree / Browse /
+  Compile (`MenuScreen`).
+- **Legend** (*leyenda*): text set apart by its style that is only there to
+  inform, such as the description under a menu (`MenuLegend`) or the keys
+  under a tree (`KeyLegend`).
+- **Modes 1, 2 and 3** of the Tree screen (`TreeScreen`), by the key that
+  enters each: 1 is vocabulary (`EntryView`), 2 is PDF and 3 is MD
+  (`InspectView`).
+
+Two rules follow from them:
+
+- What changes a category belongs to mode 1 only; what changes a file or a
+  directory belongs to modes 2 and 3 only.
+- A legend lists only the keys of its own window, one per line. Keys that work
+  everywhere go in Settings › Navigation (`NAVIGATION_KEYS`).
+
 ## Tests
 
 Set up once: `uv sync --extra dev`.

@@ -6,7 +6,7 @@ that overrides a binding (or forgets `super().on_mount()`) breaks here, by
 name. A screen added to the app belongs in one of the lists below.
 
 Behaviour that only one screen has (Entry's form, Browse's three panels,
-Inspect's mode toggle) stays in that screen's own test file.
+Tree's modes) stays in that screen's own test file.
 """
 
 import pytest
@@ -16,8 +16,6 @@ from vimdiomas.config import Config, LanguageConfig, NotebookConfig
 from vimdiomas.languages import CHARACTER_PHONETIC
 from vimdiomas.tui.app import VimdiomasApp
 from vimdiomas.tui.screens.browse import BrowseScreen
-from vimdiomas.tui.screens.entry import EntryScreen
-from vimdiomas.tui.screens.inspect import InspectTreeScreen
 from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.panels import Backpanel, Panel
@@ -27,6 +25,7 @@ from vimdiomas.tui.screens.settings import (
     RemoveLanguageScreen,
     SettingsScreen,
 )
+from vimdiomas.tui.screens.tree import TreeScreen
 
 
 @pytest.fixture
@@ -62,18 +61,16 @@ MENUS = {
 
 # The screens with panels, and the id of the widget each one opens on.
 PANEL_SCREENS = {
-    "entry": (lambda config: EntryScreen(_notebook(config)), "entry-tree"),
-    "inspect": (
-        lambda config: InspectTreeScreen(config.tree_root("Chinese"), kind=CHARACTER_PHONETIC),
-        "inspect-tree",
-    ),
+    "tree, mode 1": (lambda config: TreeScreen(_notebook(config)), "entry-tree"),
+    "tree, mode 2": (lambda config: TreeScreen(_notebook(config)), "inspect-tree"),
+    "tree, mode 3": (lambda config: TreeScreen(_notebook(config)), "inspect-tree"),
     "browse": (
         lambda config: BrowseScreen(config.tree_root("Chinese"), kind=CHARACTER_PHONETIC),
         "query",
     ),
 }
 
-TREE_SCREENS = ["entry", "inspect"]
+TREE_SCREENS = ["tree, mode 1", "tree, mode 2", "tree, mode 3"]
 
 
 async def _open(pilot, screen):
@@ -82,6 +79,16 @@ async def _open(pilot, screen):
     await pilot.app.push_screen(screen)
     await pilot.pause()
     assert pilot.app.screen is screen
+
+
+async def _open_panels(pilot, config, name):
+    """Open a panel screen, in the mode its name says; returns its content."""
+    factory, content_id = PANEL_SCREENS[name]
+    await _open(pilot, factory(config))
+    if name in TREE_SCREENS:
+        await pilot.press(name[-1])
+        await pilot.pause()
+    return pilot.app.screen.query_one(f"#{content_id}")
 
 
 # -- menus -------------------------------------------------------------------
@@ -137,10 +144,8 @@ async def test_q_on_a_menu_goes_back(config, name):
 
 @pytest.mark.parametrize("name", list(PANEL_SCREENS))
 async def test_escape_climbs_content_panel_backpanel_and_enter_comes_back(config, name):
-    factory, content_id = PANEL_SCREENS[name]
     async with VimdiomasApp(config).run_test() as pilot:
-        await _open(pilot, factory(config))
-        content = pilot.app.screen.query_one(f"#{content_id}")
+        content = await _open_panels(pilot, config, name)
         assert pilot.app.focused is content
 
         await pilot.press("escape")
@@ -163,9 +168,8 @@ async def test_escape_climbs_content_panel_backpanel_and_enter_comes_back(config
 
 @pytest.mark.parametrize("name", list(PANEL_SCREENS))
 async def test_q_from_a_panel_goes_back(config, name):
-    factory, _ = PANEL_SCREENS[name]
     async with VimdiomasApp(config).run_test() as pilot:
-        await _open(pilot, factory(config))
+        await _open_panels(pilot, config, name)
         await pilot.press("escape")
         await pilot.pause()
         assert isinstance(pilot.app.focused, Panel)
@@ -177,10 +181,8 @@ async def test_q_from_a_panel_goes_back(config, name):
 
 @pytest.mark.parametrize("name", TREE_SCREENS)
 async def test_jk_move_a_tree_and_shift_moves_neither_it_nor_the_focus(config, name):
-    factory, content_id = PANEL_SCREENS[name]
     async with VimdiomasApp(config).run_test() as pilot:
-        await _open(pilot, factory(config))
-        tree = pilot.app.screen.query_one(f"#{content_id}")
+        tree = await _open_panels(pilot, config, name)
         assert pilot.app.focused is tree
         line = tree.cursor_line
 
@@ -196,6 +198,28 @@ async def test_jk_move_a_tree_and_shift_moves_neither_it_nor_the_focus(config, n
             await pilot.pause()
             assert pilot.app.focused is tree, key
             assert tree.cursor_line == line, key
+
+
+@pytest.mark.parametrize("name", TREE_SCREENS)
+async def test_G_goes_to_the_last_line_of_a_tree_and_gg_to_the_first(config, name):
+    async with VimdiomasApp(config).run_test() as pilot:
+        tree = await _open_panels(pilot, config, name)
+        await pilot.press("G")
+        await pilot.pause()
+        assert tree.cursor_line == tree.last_line > 1
+
+        # One g, or two with another key between them, is not gg.
+        await pilot.press("g", "k", "g")
+        await pilot.pause()
+        assert tree.cursor_line == tree.last_line - 1
+        await pilot.press("g")
+        await pilot.pause()
+        assert tree.cursor_line == 0
+
+        # The next gg starts over.
+        await pilot.press("G", "g")
+        await pilot.pause()
+        assert tree.cursor_line == tree.last_line
 
 
 async def test_browse_opens_on_a_text_field_that_takes_q(config):

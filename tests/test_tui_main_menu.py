@@ -7,11 +7,10 @@ from vimdiomas.config import Config, LanguageConfig
 from vimdiomas.languages import CHARACTER_PHONETIC
 from vimdiomas.tui.app import VimdiomasApp
 from vimdiomas.tui.screens.browse import BrowseScreen
-from vimdiomas.tui.screens.entry import EntryScreen
-from vimdiomas.tui.screens.inspect import InspectTreeScreen
 from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
+from vimdiomas.tui.screens.tree import TreeScreen
 
 
 @pytest.fixture
@@ -34,39 +33,32 @@ async def _open_notebook_menu(pilot):
     await _select(pilot, 0)  # Chinese notebook, on the landing menu
 
 
-async def test_menu_shows_four_items_in_order(config):
+async def test_menu_shows_its_items_in_order(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_notebook_menu(pilot)
         option_list = pilot.app.screen.query_one("OptionList")
         labels = [str(option.prompt) for option in option_list._options]
-        assert labels == ["Enter vocabulary", "Inspect tree", "Browse", "Compile"]
+        assert labels == ["Tree", "Browse", "Compile"]
         assert "compile_force" not in [option.id for option in option_list._options]
 
 
-async def test_enter_vocabulary_shows_entry_screen(config):
+async def test_tree_opens_the_tree_screen_in_mode_1(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_notebook_menu(pilot)
         await _select(pilot, 0)
-        assert isinstance(pilot.app.screen, EntryScreen)
+        assert isinstance(pilot.app.screen, TreeScreen)
+        assert pilot.app.screen.mode == "vocabulary"
+        assert pilot.app.screen.config.tree_root == config.tree_root("Chinese")
 
 
 async def test_browse_shows_browse_screen(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_notebook_menu(pilot)
-        await _select(pilot, 2)
-        assert isinstance(pilot.app.screen, BrowseScreen)
-
-
-async def test_inspect_tree_shows_inspect_tree_screen(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_notebook_menu(pilot)
         await _select(pilot, 1)
-        assert isinstance(pilot.app.screen, InspectTreeScreen)
-        assert pilot.app.screen.tree_root == config.tree_root("Chinese")
+        assert isinstance(pilot.app.screen, BrowseScreen)
 
 
 async def test_compile_calls_compile_all_and_shows_result(config):
@@ -77,7 +69,7 @@ async def test_compile_calls_compile_all_and_shows_result(config):
     ) as mock_compile:
         async with app.run_test() as pilot:
             await _open_notebook_menu(pilot)
-            await _select(pilot, 3)
+            await _select(pilot, 2)
             mock_compile.assert_called_once_with(
                 config.tree_root("Chinese"), kind=CHARACTER_PHONETIC, force=False
             )
@@ -90,7 +82,7 @@ async def test_compile_shows_up_to_date_when_nothing_compiled(config):
     with patch("vimdiomas.tui.screens.main_menu.compile_all", return_value=CompileReport()):
         async with app.run_test() as pilot:
             await _open_notebook_menu(pilot)
-            await _select(pilot, 3)
+            await _select(pilot, 2)
             assert str(pilot.app.screen.message) == "Everything is up to date."
 
 
@@ -99,7 +91,7 @@ async def test_q_from_placeholder_returns_to_main_menu(config):
     with patch("vimdiomas.tui.screens.main_menu.compile_all", return_value=CompileReport()):
         async with app.run_test() as pilot:
             await _open_notebook_menu(pilot)
-            await _select(pilot, 3)
+            await _select(pilot, 2)
             assert isinstance(pilot.app.screen, PlaceholderScreen)
             await pilot.press("q")
             await pilot.pause()
@@ -123,8 +115,7 @@ async def test_notebook_menu_legend_follows_the_highlight(config):
     from vimdiomas.tui.screens.base import MenuLegend
 
     expected = [
-        "Add a word or a grammar point to a file, under a category.",
-        "Walk your files: preview them, open in Neovim, rename, delete.",
+        "Add words and grammar, and look at your files and change them.",
         "Fuzzy-find a file by name, or filter by tag.",
         "Rebuild the PDFs of files changed since their last compile.",
     ]
@@ -155,7 +146,7 @@ async def test_menu_compile_picks_up_an_edit_made_outside_the_app(
     )
 
     async def _compile(pilot):
-        await _select(pilot, 3)
+        await _select(pilot, 2)
         shown = str(pilot.app.screen.query_one("Static").render())
         await pilot.press("q")
         await pilot.pause()
@@ -199,7 +190,7 @@ async def test_compile_with_a_failing_file_reports_it_and_stays_up(config, monke
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_notebook_menu(pilot)
-        await _select(pilot, 3)
+        await _select(pilot, 2)
 
         assert pilot.app.is_running
         assert isinstance(pilot.app.screen, PlaceholderScreen)
@@ -229,7 +220,7 @@ async def test_compile_with_an_unreadable_file_reports_it_and_stays_up(config, m
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_notebook_menu(pilot)
-        await _select(pilot, 3)
+        await _select(pilot, 2)
 
         assert pilot.app.is_running
         assert isinstance(pilot.app.screen, PlaceholderScreen)
@@ -325,7 +316,7 @@ async def test_compile_in_one_notebook_touches_only_that_notebooks_tree(tmp_path
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _select(pilot, 1)  # German notebook
-        await _select(pilot, 3)  # Compile
+        await _select(pilot, 2)  # Compile
         shown = str(pilot.app.screen.query_one("Static").render())
 
     assert built == [("Essen.pdf", ALPHABETICAL)]

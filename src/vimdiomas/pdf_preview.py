@@ -1,4 +1,4 @@
-"""Rasterises a PDF's first page for Inspect Tree's preview pane.
+"""Rasterises a PDF's first page for the Tree screen's preview pane.
 
 `pdftoppm`/`pdftotext` (poppler) are external-tool subprocess calls, like
 `pandoc`/`xelatex` already are for compiling — not a Python package

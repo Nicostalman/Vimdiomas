@@ -11,7 +11,7 @@ from dataclasses import dataclass, field, replace
 from pathlib import Path
 
 from vimdiomas.languages import LanguageKind
-from vimdiomas.models import Deck, Entry, Explanation, Warning
+from vimdiomas.models import Deck, Entry, Explanation, Warning, subtitle_text
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
     annotate_hanzi,
@@ -359,12 +359,15 @@ def _render_grammar_items(
 def _render_explanation(
     explanation: Explanation, kind: LanguageKind, unsupported: list[str] | None = None
 ) -> str:
-    """One explanation, as a paragraph of body text. In a language with a
-    reading, its hanzi are followed by their pinyin."""
-    text = _curl_quotes(explanation.text)
+    """One explanation, as a paragraph of body text or, if it is a subtitle,
+    as one. In a language with a reading, its hanzi are followed by their
+    pinyin."""
+    subtitle = subtitle_text(explanation.text)
+    command = "GrammarExplanation" if subtitle is None else "GrammarSubtitle"
+    text = _curl_quotes(explanation.text if subtitle is None else subtitle)
     if kind.has_reading:
         text = annotate_hanzi(text, unsupported=unsupported)
-    return f"\\GrammarExplanation{{{_escape(text)}}}"
+    return f"\\{command}{{{_escape(text)}}}"
 
 
 def render_markdown(
@@ -480,7 +483,7 @@ def compile_file(
     Recording lives here, not in `compile_all`: this is
     the one function that produces a PDF, so no path can write one without
     its stamp. Given a `cache` (by `compile_all`, which saves once per run)
-    the stamp goes into that dict; given none (autocompile, Inspect Tree),
+    the stamp goes into that dict; given none (autocompile, opening a PDF),
     the cache file is loaded, updated and saved here. A failed compile
     raises before recording anything, so the next run retries it.
     """
@@ -596,7 +599,7 @@ def unsupported_message(syllables: list[str]) -> str:
 def parse_warning_message(warning: Warning) -> str:
     """One parse warning for the Compile report and the CLI:
     `line N: message`, then the offending line indented beneath it, the shape
-    Inspect Tree's preview uses.
+    the Tree screen's preview uses.
 
     Two lines rather than one because a message can end in a colon of its own
     (`extra column(s) never rendered: junk`), and `…: junk: 你\tni3` is not

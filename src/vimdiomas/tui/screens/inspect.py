@@ -14,7 +14,7 @@ from textual.app import ComposeResult
 from textual.binding import Binding
 from textual.containers import Horizontal, Vertical
 from textual.geometry import Region
-from textual.widgets import Input, Static, Tree
+from textual.widgets import Static, Tree
 from textual.widgets._tree import TreeNode
 
 from vimdiomas.compile import notebook_path_for
@@ -28,6 +28,7 @@ from vimdiomas.store import (
     read_source,
     validate_name,
     walk,
+    without,
 )
 from vimdiomas.terminal import (
     cell_pixel_size,
@@ -37,17 +38,18 @@ from vimdiomas.terminal import (
 )
 from vimdiomas.tui.screens.base import (
     ConfirmDialog,
-    FooterHint,
+    KeyLegend,
+    ModeBar,
     NoShiftArrowsTree,
     PromptDialog,
-    autocompile_one,
     build_dir_tree,
     open_source_pdf,
     WARNING_MARKER,
     file_leaf_label,
     literal,
+    path_after_rename,
 )
-from vimdiomas.tui.screens.panels import Backpanel, Panel, PanelScreen
+from vimdiomas.tui.screens.panels import Panel
 
 NodeKind = Literal["dir", "file"]
 
@@ -83,19 +85,17 @@ def move(source: Path, target: Path) -> None:
         temporary.rename(source)
         raise
 
-FOOTER_HINT_PDF = (
-    "Tab: switch to MD mode · Enter: open PDF"
-    " · d/r/n/m: delete/rename/new dir/new file · u: undo delete"
-)
-FOOTER_HINT_MD = (
-    "Tab: switch to PDF mode · Enter: open in nvim"
-    " · d/r/n/m: delete/rename/new dir/new file · u: undo delete"
-)
+# Only these modes' own keys: the ones that work everywhere are listed in
+# Settings › Navigation.
+LEGEND = [
+    ("d", "delete"),
+    ("r", "rename"),
+    ("u", "undo delete"),
+    ("n", "new directory"),
+    ("m", "new file"),
+]
 
 NVIM_COMMAND = ["nvim", "-c", "set noexpandtab"]
-
-MODE_LABEL_PDF = "PDF MODE"
-MODE_LABEL_MD = "MD MODE"
 
 
 @dataclass
@@ -150,14 +150,11 @@ class PendingDelete:
         name something the user cannot see; remapping is what they already
         believe happened.
         """
-        if self.path == old_root:
-            self.data.path = new_root
-        elif old_root in self.path.parents:
-            self.data.path = new_root / self.path.relative_to(old_root)
+        self.data.path = path_after_rename(self.path, old_root, new_root)
 
 
 class InspectTree(NoShiftArrowsTree[NodeData]):
-    """Inspect Tree's tree: leaves are files themselves, not categories.
+    """Modes 2 and 3's tree: leaves are files themselves, not categories.
 
     Unlike `EntryTree`, no per-file selection semantics are added here — a
     file leaf is opened directly, in whichever mode the screen is in.
@@ -208,17 +205,6 @@ def _node_for(tree: InspectTree, path: Path) -> TreeNode[NodeData] | None:
         if node is not None and node.data is not None and node.data.path == path:
             return node
     return None
-
-
-def _prune(dir_node: DirNode, hidden_paths: set[Path]) -> DirNode:
-    """A copy of `dir_node` with any dir/file in `hidden_paths` (and everything
-    under a hidden directory) left out — used to visually hide a pending
-    delete without touching the filesystem."""
-    return DirNode(
-        path=dir_node.path,
-        dirs=[_prune(d, hidden_paths) for d in dir_node.dirs if d.path not in hidden_paths],
-        files=[f for f in dir_node.files if f.path not in hidden_paths],
-    )
 
 
 # How many of a file's warnings the preview lists before summarising the
@@ -292,17 +278,21 @@ class PdfPreview(Static):
         self._write(move_cursor + render_kitty_image(png_bytes))
 
 
-class InspectTreeScreen(PanelScreen):
-    """Browse the tree directly: PDF mode (default) opens each file's PDF in
-    the OS viewer, MD mode opens it in nvim inside the same terminal.
+class InspectView(Horizontal):
+    """Modes 2 and 3 of the Tree screen: files on the left, a preview of the
+    one under the cursor on the right. PDF mode opens a file's PDF in the OS
+    viewer, MD mode opens it in nvim inside the same terminal.
 
-    The mode is screen-local state, reset to PDF every time the screen is
-    constructed — leaving and re-entering always starts fresh: the mode is not
-    persistent.
+    Everything here acts on files and directories; categories are mode 1's
+    (`EntryView`). Nothing is built until `activate`, and the tree is read
+    from disk each time. `compile_source` is asked to compile a file every
+    time one is written.
     """
 
     BINDINGS = [
-        Binding("tab", "toggle_mode", "Toggle mode", show=False),
+        # Nothing to cycle: left unbound, the screen's own `tab` would move
+        # the focus off the tree.
+        Binding("tab", "nothing", "Nothing", show=False),
         Binding("d", "delete", "Delete", show=False),
         Binding("r", "rename", "Rename", show=False),
         Binding("n", "new_dir", "New directory", show=False),
@@ -310,15 +300,21 @@ class InspectTreeScreen(PanelScreen):
         Binding("u", "undo", "Undo delete", show=False),
     ]
 
-    def __init__(self, tree_root: Path, *, kind: LanguageKind) -> None:
+    def __init__(
+        self, tree_root: Path, *, kind: LanguageKind, compile_source: Callable[[Path], None]
+    ) -> None:
         super().__init__()
         self.tree_root = tree_root
         self.kind = kind
+        self._compile = compile_source
         self.mode: Literal["pdf", "md"] = "pdf"
         # Deletions are aesthetic while this screen is open — hidden from the
         # tree immediately, undoable with `u`, and only actually removed from
         # disk when the screen is unmounted (see `on_unmount`).
         self._pending_deletes: list[PendingDelete] = []
+        # What was done to the files since mode 1 last asked.
+        self._changed = False
+        self._renames: list[tuple[Path, Path]] = []
         self._raster_cache = RasterCache()
         # Bumped on every preview update; a worker's callback checks it still
         # matches before applying its result, so a stale in-flight render
@@ -328,57 +324,94 @@ class InspectTreeScreen(PanelScreen):
         self._preview_data: NodeData | None = None
 
     def compose(self) -> ComposeResult:
-        with Backpanel():
-            with Horizontal():
-                with Panel(id="inspect-panel"):
-                    yield Static(MODE_LABEL_PDF, id="mode-badge", classes="mode-pdf")
-                    yield InspectTree("Inspect tree", id="inspect-tree", classes="mode-pdf")
-                    yield FooterHint(FOOTER_HINT_PDF, id="footer-hint")
-                with Panel(id="preview-panel"):
-                    yield Static("", id="preview-warnings")
-                    # The message and the image share a container of their own
-                    # so the warnings block takes its height from the panel
-                    # and the raster is sized to what is left.
-                    with Vertical(id="preview-body"):
-                        yield Static(MSG_SELECT_FILE, id="preview-message")
-                        yield PdfPreview(id="preview-image")
+        with Panel(id="inspect-panel", classes="panel tree-panel"):
+            yield ModeBar(self.mode)
+            yield InspectTree("Files", id="inspect-tree", classes="mode-pdf")
+            yield KeyLegend(LEGEND)
+        with Panel(id="preview-panel", classes="panel content-panel"):
+            yield Static("", id="preview-warnings")
+            # The message and the image share a container of their own
+            # so the warnings block takes its height from the panel
+            # and the raster is sized to what is left.
+            with Vertical(id="preview-body"):
+                yield Static(MSG_SELECT_FILE, id="preview-message")
+                yield PdfPreview(id="preview-image")
 
     def on_mount(self) -> None:
-        super().on_mount()
         self.query_one("#preview-image", PdfPreview).display = False
-        self._rebuild_tree()
-        # The preview panel's region is 0x0 until the first layout pass, so
-        # a PDF-mode rasterisation attempted from here would ask for a
+
+    def action_nothing(self) -> None:
+        pass
+
+    # -- changing modes -----------------------------------------------------
+
+    def activate(self, mode: Literal["pdf", "md"], file_path: Path | None) -> None:
+        """Come from mode 1 into `mode`, landing on `file_path`, the file the
+        cursor was on there."""
+        self._set_mode(mode)
+        self._rebuild_tree(select_path=file_path)
+        # The preview panel's region is 0x0 until the layout pass that shows
+        # it, so a PDF-mode rasterisation attempted from here would ask for a
         # near-zero-size image — redo it once real dimensions exist.
         self.call_after_refresh(lambda: self._update_preview(self._preview_data))
+
+    def switch_mode(self, mode: Literal["pdf", "md"]) -> None:
+        """Change between the two modes, on the same tree."""
+        self._set_mode(mode)
+        self._update_preview(self._preview_data)
+
+    def deactivate(self) -> None:
+        """Leave for mode 1, or for another screen."""
+        # A render still on its way must not draw over what comes next.
+        self._preview_generation += 1
+        # A kitty image sits in its own layer above the text grid, outside
+        # Textual's own repaint: hiding its widget doesn't take it away.
+        self.query_one("#preview-image", PdfPreview).clear_image()
+
+    def current_file(self) -> Path | None:
+        data = self._cursor_data()
+        return data.path if data is not None and data.kind == "file" else None
+
+    def hidden_paths(self) -> set[Path]:
+        """The deleted files and directories that are still on disk."""
+        return {pending.path for pending in self._pending_deletes}
+
+    def take_changes(self) -> tuple[bool, list[tuple[Path, Path]]]:
+        """Whether any file was changed since the last call, and the renames
+        among that, in order."""
+        changes = (self._changed, self._renames)
+        self._changed, self._renames = False, []
+        return changes
+
+    def _is_on_top(self) -> bool:
+        """Whether this view is what the user sees: not hidden behind mode 1,
+        not under a dialog, not on a screen already left. Not the screen's
+        `is_current`, which stays true for one visible behind a translucent
+        dialog."""
+        return self.is_attached and self.display and self.app.screen is self.screen
 
     def on_resize(self, event: events.Resize) -> None:
         self._update_preview(self._preview_data)
 
-    def on_screen_suspend(self) -> None:
+    def take_page_away(self) -> None:
         """A screen opened on top: the page goes, or it would cover the dialog.
 
         Textual can't paint over a kitty image, so any screen pushed here has
         to have the page out of its way."""
         self.query_one("#preview-image", PdfPreview).clear_image()
 
-    def on_screen_resume(self) -> None:
+    def show_page_again(self) -> None:
         """The screen on top closed: bring the page back for the cursor's node.
 
-        After the next refresh, because this handler runs before Textual's
-        own, which is what applies a resize made while the dialog was open —
-        until then the pane still has its old size."""
+        After the next refresh, because the screen's handler runs before
+        Textual's own, which is what applies a resize made while the dialog
+        was open — until then the pane still has its old size."""
         self.call_after_refresh(lambda: self._update_preview(self._cursor_data()))
 
-    def _compile_and_refresh(self, source_path: Path, pdf_path: Path) -> None:
-        """A worker's compile of a renamed or new file, whose PDF didn't exist
-        when the preview last looked: show the page once there is one."""
-        autocompile_one(self.app, source_path, pdf_path, kind=self.kind)
-        self.app.call_from_thread(self._refresh_preview_after_compile)
-
-    def _refresh_preview_after_compile(self) -> None:
-        # Left the screen: nothing to refresh. A dialog open: its closing does.
-        if self.app.screen is self:
+    def source_compiled(self, source_path: Path) -> None:
+        """A background compile of `source_path` ended: if its page is the
+        one on show, show the new one. With a dialog open, its closing does."""
+        if self._is_on_top() and source_path == self.current_file():
             self._update_preview(self._cursor_data())
 
     def _cursor_data(self) -> NodeData | None:
@@ -389,18 +422,6 @@ class InspectTreeScreen(PanelScreen):
         # -1, no cursor yet, would index the tree's last line.
         node = tree.get_node_at_line(tree.cursor_line) if tree.cursor_line >= 0 else None
         return node.data if node is not None else None
-
-    def action_back_or_quit(self) -> None:
-        # A kitty image sits in its own layer above the text grid, outside
-        # Textual's own repaint, so leaving it undeleted would leave it
-        # visibly covering the menu underneath. Cleared here, while the
-        # widget is still mounted, rather than in on_unmount: Textual
-        # unmounts a screen's children before calling the screen's own
-        # on_unmount, so by then #preview-image is already gone and a clear
-        # attempted there is a silent no-op.
-        if not isinstance(self.focused, Input):
-            self.query_one("#preview-image", PdfPreview).clear_image()
-        super().action_back_or_quit()
 
     def on_unmount(self) -> None:
         """Commit any pending deletes for real now that the screen is leaving."""
@@ -439,32 +460,19 @@ class InspectTreeScreen(PanelScreen):
     def _rebuild_tree(self, select_path: Path | None = None) -> None:
         tree = self.query_one("#inspect-tree", InspectTree)
         tree.clear()
-        hidden_paths = {pending.path for pending in self._pending_deletes}
-        dir_node = _prune(walk(self.tree_root, kind=self.kind), hidden_paths)
-        build_tree(tree, dir_node)
+        build_tree(tree, without(walk(self.tree_root, kind=self.kind), self.hidden_paths()))
         tree.focus()
         node = _node_for(tree, select_path) if select_path is not None else None
         if node is not None:
             tree.move_cursor(node)
         self._update_preview(node.data if node is not None else self._cursor_data())
 
-    def action_toggle_mode(self) -> None:
-        self.mode = "md" if self.mode == "pdf" else "pdf"
-        is_pdf = self.mode == "pdf"
-
+    def _set_mode(self, mode: Literal["pdf", "md"]) -> None:
+        self.mode = mode
         tree = self.query_one("#inspect-tree", InspectTree)
-        tree.set_class(is_pdf, "mode-pdf")
-        tree.set_class(not is_pdf, "mode-md")
-
-        badge = self.query_one("#mode-badge", Static)
-        badge.set_class(is_pdf, "mode-pdf")
-        badge.set_class(not is_pdf, "mode-md")
-        badge.update(MODE_LABEL_PDF if is_pdf else MODE_LABEL_MD)
-
-        self.query_one("#footer-hint", FooterHint).update(
-            FOOTER_HINT_MD if self.mode == "md" else FOOTER_HINT_PDF
-        )
-        self._update_preview(self._preview_data)
+        tree.set_class(mode == "pdf", "mode-pdf")
+        tree.set_class(mode == "md", "mode-md")
+        self.query_one(ModeBar).mode = mode
 
     @on(Tree.NodeHighlighted)
     def _on_node_highlighted(self, event: Tree.NodeHighlighted[NodeData]) -> None:
@@ -492,9 +500,8 @@ class InspectTreeScreen(PanelScreen):
         image = self.query_one("#preview-image", PdfPreview)
         image.display = True
         # A render finishing, or a resize, while a dialog is open: the page
-        # waits for `on_screen_resume`. Not `self.is_current`, which stays true
-        # for a screen visible behind a translucent dialog.
-        if self.app.screen is self:
+        # waits for `show_page_again`.
+        if self._is_on_top():
             image.show_image(png_bytes, region)
 
     def _apply_if_current(self, generation: int, callback: Callable[[], None]) -> None:
@@ -514,6 +521,9 @@ class InspectTreeScreen(PanelScreen):
         return self.query_one("#preview-body", Vertical).content_region
 
     def _update_preview(self, data: NodeData | None) -> None:
+        if not self.display:
+            # Mode 1: whatever asked was overtaken by the change of mode.
+            return
         self._preview_data = data
         self._preview_generation += 1
         generation = self._preview_generation
@@ -626,19 +636,8 @@ class InspectTreeScreen(PanelScreen):
             return
 
         if mtime_after != mtime_before:
-            notebook_path = notebook_path_for(source_path)
-            self.app.run_worker(
-                partial(
-                    autocompile_one,
-                    self.app,
-                    source_path,
-                    notebook_path,
-                    kind=self.kind,
-                ),
-                thread=True,
-                exclusive=False,
-                group="autocompile",
-            )
+            self._changed = True
+            self._compile(source_path)
             # The file the user just edited is re-read, and the whole tree
             # with it: this is the moment the app "enters
             # through" a hand edit. A non-trivial change — a category renamed,
@@ -699,6 +698,7 @@ class InspectTreeScreen(PanelScreen):
                 )
                 return
             self._pending_deletes.append(pending)
+            self._changed = True
             self._rebuild_tree()
             self.app.notify(f"Deleted {data.path.name}. Press u to undo.", markup=False)
 
@@ -709,6 +709,7 @@ class InspectTreeScreen(PanelScreen):
             self.app.notify("Nothing to undo.", severity="warning")
             return
         pending = self._pending_deletes.pop()
+        self._changed = True
         self._rebuild_tree()
         self.app.notify(f"Restored {pending.path.name}.", markup=False)
 
@@ -758,7 +759,7 @@ class InspectTreeScreen(PanelScreen):
             return
         old_path = data.path
         move(old_path, new_path)
-        self._remap_pending_deletes(old_path, new_path)
+        self._follow_rename(old_path, new_path)
 
     def _rename_file(self, data: NodeData, new_name: str) -> None:
         parent = data.path.parent
@@ -775,7 +776,7 @@ class InspectTreeScreen(PanelScreen):
         # matching the filename the file still has.
         old_path = data.path
         move(old_path, new_md)
-        self._remap_pending_deletes(old_path, new_md)
+        self._follow_rename(old_path, new_md)
         try:
             retitled = _retitle(read_source(new_md), new_name)
         except SourceReadError as exc:
@@ -793,15 +794,11 @@ class InspectTreeScreen(PanelScreen):
 
         if had_pdf:
             old_pdf.unlink()
-            self.app.run_worker(
-                partial(self._compile_and_refresh, new_md, new_pdf),
-                thread=True,
-                exclusive=False,
-                group="autocompile",
-            )
+            self._compile(new_md)
 
-    def _remap_pending_deletes(self, old_path: Path, new_path: Path) -> None:
-        """Follow a rename with every pending delete at or under `old_path`.
+    def _follow_rename(self, old_path: Path, new_path: Path) -> None:
+        """Follow a rename with every pending delete at or under `old_path`,
+        and note it down for mode 1.
 
         Without this, a rename un-deletes the file in the tree and leaves the
         pending path aimed at whatever later occupies it — so the wrong file is
@@ -809,6 +806,8 @@ class InspectTreeScreen(PanelScreen):
         """
         for pending in self._pending_deletes:
             pending.remap(old_path, new_path)
+        self._changed = True
+        self._renames.append((old_path, new_path))
 
     def action_new_dir(self) -> None:
         def _handle(name: str | None) -> None:
@@ -823,6 +822,7 @@ class InspectTreeScreen(PanelScreen):
             except OSError as exc:
                 self._report_os_error(f"Could not create {name}", exc)
                 return
+            self._changed = True
             self._rebuild_tree()
 
         self.app.push_screen(PromptDialog("New directory name:"), _handle)
@@ -843,12 +843,8 @@ class InspectTreeScreen(PanelScreen):
             except OSError as exc:
                 self._report_os_error(f"Could not create {name}", exc)
                 return
-            self.app.run_worker(
-                partial(self._compile_and_refresh, new_md, new_pdf),
-                thread=True,
-                exclusive=False,
-                group="autocompile",
-            )
+            self._changed = True
+            self._compile(new_md)
             self._rebuild_tree()
 
         self.app.push_screen(PromptDialog("New file name:"), _handle)

@@ -3,19 +3,31 @@ from pathlib import Path
 import pytest
 from textual.app import App
 
+from vimdiomas.config import NotebookConfig
 from vimdiomas.languages import CHARACTER_PHONETIC
 from vimdiomas.tui.app import VimdiomasApp
-from vimdiomas.tui.screens.inspect import InspectTree, InspectTreeScreen
+from vimdiomas.tui.screens.inspect import InspectTree
 from vimdiomas.tui.screens.panels import Panel
+from vimdiomas.tui.screens.tree import TreeScreen
+
+
+def _tree_screen(tree_root: Path) -> TreeScreen:
+    return TreeScreen(
+        NotebookConfig(tree_root=tree_root, language="Chinese", kind=CHARACTER_PHONETIC)
+    )
 
 
 class _HostApp(App):
+    """The Tree screen, already in mode 2."""
+
     def __init__(self, tree_root: Path) -> None:
         super().__init__()
         self._tree_root = tree_root
 
-    def on_mount(self) -> None:
-        self.push_screen(InspectTreeScreen(self._tree_root, kind=CHARACTER_PHONETIC))
+    async def on_mount(self) -> None:
+        screen = _tree_screen(self._tree_root)
+        await self.push_screen(screen)
+        screen.action_set_mode("pdf")
 
 
 def _find_all(node, kind):
@@ -48,23 +60,6 @@ async def test_tree_structure(source_tree):
         assert labels == ["Food", "NoPdf"]
 
 
-async def test_starts_in_pdf_mode(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        assert pilot.app.screen.mode == "pdf"
-
-
-async def test_tab_toggles_mode(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.screen.mode == "md"
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.screen.mode == "pdf"
-
-
 async def test_tree_border_class_reflects_mode(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -72,51 +67,15 @@ async def test_tree_border_class_reflects_mode(source_tree):
         assert tree.has_class("mode-pdf")
         assert not tree.has_class("mode-md")
 
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         assert tree.has_class("mode-md")
         assert not tree.has_class("mode-pdf")
 
-        await pilot.press("tab")
+        await pilot.press("2")
         await pilot.pause()
         assert tree.has_class("mode-pdf")
         assert not tree.has_class("mode-md")
-
-
-async def test_mode_badge_reflects_mode(source_tree):
-    from textual.widgets import Static
-
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        badge = pilot.app.screen.query_one("#mode-badge", Static)
-        assert badge.has_class("mode-pdf")
-        assert not badge.has_class("mode-md")
-        assert str(badge.render()) == "PDF MODE"
-
-        await pilot.press("tab")
-        await pilot.pause()
-        assert badge.has_class("mode-md")
-        assert not badge.has_class("mode-pdf")
-        assert str(badge.render()) == "MD MODE"
-
-        await pilot.press("tab")
-        await pilot.pause()
-        assert badge.has_class("mode-pdf")
-        assert str(badge.render()) == "PDF MODE"
-
-
-async def test_fresh_screen_always_starts_in_pdf_mode(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.screen.mode == "md"
-
-        pilot.app.pop_screen()
-        await pilot.pause()
-        pilot.app.push_screen(InspectTreeScreen(source_tree, kind=CHARACTER_PHONETIC))
-        await pilot.pause()
-        assert pilot.app.screen.mode == "pdf"
 
 
 async def test_enter_in_pdf_mode_opens_existing_pdf(source_tree, monkeypatch):
@@ -194,7 +153,7 @@ async def test_enter_in_md_mode_suspends_and_runs_nvim(source_tree, monkeypatch)
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         monkeypatch.setattr(pilot.app, "suspend", _fake_suspend)
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
 
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
@@ -233,7 +192,7 @@ async def test_md_mode_recompiles_when_file_changed(source_tree, monkeypatch):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         monkeypatch.setattr(pilot.app, "suspend", lambda: _FakeSuspend())
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
 
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
@@ -269,7 +228,7 @@ async def test_md_mode_does_not_recompile_when_unchanged(source_tree, monkeypatc
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         monkeypatch.setattr(pilot.app, "suspend", lambda: _FakeSuspend())
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
 
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
@@ -287,12 +246,10 @@ async def test_q_clears_any_kitty_image_before_leaving(source_tree):
     # A kitty image sits in its own layer above the text grid, outside
     # Textual's own repaint, so leaving the screen without an explicit
     # delete would leave it visibly covering the menu underneath.
-    from vimdiomas.tui.screens.inspect import InspectTreeScreen
-
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         screen = pilot.app.screen
-        assert isinstance(screen, InspectTreeScreen)
+        assert isinstance(screen, TreeScreen)
         writes = []
         monkeypatch_write = pilot.app._driver.write
         pilot.app._driver.write = lambda data: (writes.append(data), monkeypatch_write(data))[0]
@@ -319,7 +276,11 @@ async def test_tab_from_panel_focuses_the_tree(source_tree):
         await pilot.pause()
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         assert pilot.app.focused is tree
-        # tab on the panel focuses the tree, not a mode toggle.
+
+        # On the tree it does nothing: modes are 1, 2 and 3.
+        await pilot.press("tab")
+        await pilot.pause()
+        assert pilot.app.focused is tree
         assert pilot.app.screen.mode == "pdf"
 
 
@@ -768,7 +729,7 @@ async def test_new_file_refuses_duplicate_name(source_tree, monkeypatch):
 async def test_all_edit_keys_work_in_md_mode(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         assert pilot.app.screen.mode == "md"
 
@@ -996,7 +957,7 @@ async def test_renaming_the_deleted_file_itself_remaps_the_pending_path(source_t
         old = source_tree / "Vocabulary" / "NoPdf.md"
         new = source_tree / "Vocabulary" / "Renamed.md"
         old.rename(new)
-        screen._remap_pending_deletes(old, new)
+        screen.inspect._follow_rename(old, new)
 
         pilot.app.pop_screen()
         await pilot.pause()
@@ -1042,7 +1003,7 @@ async def test_md_mode_previews_bracket_content_literally(bracket_tree):
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         _select(tree, "[b]x")
         await pilot.pause()
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         assert pilot.app.is_running
         assert "to [/] test" in _preview_text(pilot.app.screen)
@@ -1111,7 +1072,7 @@ async def test_enter_on_a_file_that_fails_to_compile_notifies_and_opens_nothing(
         [note] = [n for n in pilot.app._notifications if n.severity == "error"]
         assert "NoPdf.md" in note.message
         assert "Undefined control sequence" in note.message
-        assert isinstance(pilot.app.screen, InspectTreeScreen)
+        assert isinstance(pilot.app.screen, TreeScreen)
 
 
 # -- A name prompt cannot write outside the tree --------
@@ -1234,7 +1195,7 @@ async def test_a_new_file_that_cannot_be_written_is_reported(contained_tree, mon
 
 
 async def _enter_in_md_mode_on_food(pilot):
-    await pilot.press("tab")
+    await pilot.press("3")
     await pilot.pause()
     tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
     _select(tree, "Food")
@@ -1471,7 +1432,7 @@ async def test_the_warnings_block_heads_the_preview_in_md_mode(source_tree):
     _warn_food(source_tree)
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         _select(tree, "Food ⚠")
@@ -1498,11 +1459,11 @@ async def test_the_warnings_block_is_hidden_in_pdf_mode(source_tree):
         assert pilot.app.screen.mode == "pdf"
         assert block.display is False
 
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         assert block.display is True
 
-        await pilot.press("tab")
+        await pilot.press("2")
         await pilot.pause()
         assert block.display is False
 
@@ -1511,7 +1472,7 @@ async def test_no_block_for_a_clean_file_or_a_directory(source_tree):
     _warn_food(source_tree)
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         block = pilot.app.screen.query_one("#preview-warnings")
@@ -1535,7 +1496,7 @@ async def test_the_block_caps_the_list_and_counts_the_rest(source_tree):
     (source_tree / "Vocabulary" / "Food.md").write_text(f"# Food\n\n{prose}\n", encoding="utf-8")
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         _select(tree, "Food ⚠")
@@ -1551,7 +1512,7 @@ async def test_a_file_level_warning_is_shown_without_a_line_number(source_tree):
     (source_tree / "Vocabulary" / "Food.md").write_text("苹果\tping2guo3\tapple\n", encoding="utf-8")
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         _select(tree, "Food ⚠")
@@ -1685,7 +1646,7 @@ def _errors(pilot):
 async def test_md_preview_of_an_unreadable_file_says_so_and_keeps_the_warning(bad_tree):
     app = _HostApp(bad_tree)
     async with app.run_test() as pilot:
-        await pilot.press("tab")
+        await pilot.press("3")
         await pilot.pause()
         tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
         _select(tree, "Bad ⚠")
@@ -1719,7 +1680,7 @@ async def test_enter_in_pdf_mode_on_an_unreadable_file_notifies_and_opens_nothin
         [message] = _errors(pilot)
         assert "Bad.md" in message
         assert "could not be read: " in message
-        assert isinstance(pilot.app.screen, InspectTreeScreen)
+        assert isinstance(pilot.app.screen, TreeScreen)
 
 
 async def test_renaming_an_unreadable_file_moves_it_and_warns(bad_tree, monkeypatch):
@@ -1795,7 +1756,7 @@ async def test_each_dialog_clears_the_page(source_tree, shows_page, key):
         await pilot.press(key)
         await _settle(pilot)
 
-        assert not isinstance(pilot.app.screen, InspectTreeScreen)
+        assert not isinstance(pilot.app.screen, TreeScreen)
         assert any(_CLEAR in write for write in writes)
         assert _images(writes) == 0
 
@@ -1810,8 +1771,8 @@ async def test_escape_brings_the_page_back(source_tree, shows_page, key):
         await pilot.press("escape")
         await _settle(pilot)
 
-        assert isinstance(pilot.app.screen, InspectTreeScreen)
-        assert pilot.app.screen._preview_data.path.name == "Food.md"
+        assert isinstance(pilot.app.screen, TreeScreen)
+        assert pilot.app.screen.inspect._preview_data.path.name == "Food.md"
         assert _images(writes) >= 1
 
 
@@ -1830,8 +1791,8 @@ async def test_confirming_a_rename_brings_the_new_page_back(source_tree, shows_p
         await _settle(pilot)
         await _settle(pilot)
 
-        assert isinstance(pilot.app.screen, InspectTreeScreen)
-        assert pilot.app.screen._preview_data.path.name == "Meals.md"
+        assert isinstance(pilot.app.screen, TreeScreen)
+        assert pilot.app.screen.inspect._preview_data.path.name == "Meals.md"
         assert _images(writes) >= 1
 
 
@@ -1845,7 +1806,7 @@ async def test_confirming_a_new_directory_brings_the_page_back(source_tree, show
         await _settle(pilot)
 
         assert (source_tree / "Zebra").is_dir()
-        assert pilot.app.screen._preview_data.path.name == "Food.md"
+        assert pilot.app.screen.inspect._preview_data.path.name == "Food.md"
         assert _images(writes) >= 1
 
 
@@ -1856,7 +1817,9 @@ async def test_a_compile_ending_under_a_dialog_draws_nothing(source_tree, shows_
         await pilot.press("n")
         await _settle(pilot)
 
-        pilot.app.screen_stack[-2]._refresh_preview_after_compile()
+        pilot.app.screen_stack[-2].inspect.source_compiled(
+            source_tree / "Vocabulary" / "Food.md"
+        )
         await _settle(pilot)
 
         assert _images(writes) == 0
@@ -1868,9 +1831,8 @@ async def test_nothing_is_drawn_while_a_dialog_is_open(source_tree, shows_page):
         writes = await _page_on_food(pilot)
         await pilot.press("n")
         await _settle(pilot)
-        inspect_screen = pilot.app.screen_stack[-2]
-        assert isinstance(inspect_screen, InspectTreeScreen)
-
+        inspect_screen = pilot.app.screen_stack[-2].inspect
+        
         await pilot.resize_terminal(120, 40)
         await _settle(pilot)
         inspect_screen._update_preview(inspect_screen._preview_data)
@@ -1893,7 +1855,7 @@ async def test_a_page_that_finishes_rendering_under_a_dialog_is_not_drawn(
         await pilot.press("n")
         await _settle(pilot)
 
-        pilot.app.screen_stack[-2]._show_preview_image(b"png", Region(1, 1, 10, 10))
+        pilot.app.screen_stack[-2].inspect._show_preview_image(b"png", Region(1, 1, 10, 10))
         await pilot.pause()
 
         assert _images(writes) == 0
@@ -1903,7 +1865,7 @@ async def test_md_mode_draws_no_page_around_a_dialog(source_tree, shows_page):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
         writes = await _page_on_food(pilot)
-        await pilot.press("tab")
+        await pilot.press("3")
         await _settle(pilot)
         await pilot.press("n")
         await _settle(pilot)

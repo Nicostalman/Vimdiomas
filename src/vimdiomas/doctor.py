@@ -3,7 +3,7 @@ packages the template loads are required (compiling breaks without them); xeCJK
 and the CJK font are needed only by the languages whose kind sets a CJK face
 (Chinese) — a German-only install has no use for them; the input switcher, nvim
 and pdftoppm are optional (each only degrades one feature: input switching,
-Inspect Tree's MD mode, Inspect Tree's PDF preview).
+the Tree screen's MD mode, its PDF preview).
 
 Which font and which switcher come from `vimdiomas.platform` —
 nothing here names an OS-specific tool. A check says what is missing and never

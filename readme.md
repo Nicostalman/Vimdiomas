@@ -8,7 +8,7 @@ Runs in the terminal with vim-style keybindings
 
 ![Adding an entry to a category](docs/images/overview-1.png)
 
-![Inspect tree in PDF mode, with the compiled PDF beside it](docs/images/overview-2.png)
+![The PDF mode, with the compiled PDF beside it](docs/images/overview-2.png)
 
 
 ## Moving around
@@ -17,20 +17,38 @@ Navigate menus with hjkl.
 
 Press esc to switch panels. Re-enter the panel with enter/return.
 
-Use tab to cycle through buttons.
+Use tab to cycle through the fields and buttons of a form.
 
-Create a file or directory in "Inspect tree". Add vocabulary in "Enter vocabulary".
+In a tree, gg goes to the first line and G to the last.
+
+The whole list is in Settings, under "Navigation".
+
+## The tree
+
+"Tree" shows your notebook in three modes. Change between them with their number:
+
+| Key | Mode | Shows | What you can do |
+| --- | --- | --- | --- |
+| 1 | Vocabulary | files and their categories | add words and grammar; delete (d), rename (r) and move (o) categories |
+| 2 | PDF | files, with the compiled PDF beside them | open the PDF (enter); delete (d), rename (r) and create (m) files, create directories (n) |
+| 3 | MD | files, with their markdown beside them | the same, but enter opens the file in Neovim |
+
+`u` takes back the last change of the mode you are in: a category deleted or renamed in mode 1, a file or directory deleted in modes 2 and 3. It works until you leave the tree.
+
+The PDF is compiled in the background every time you change a file, so it is ready in a second or two.
 
 ## Vocabulary and grammar
 
-A file is split into categories, and each category is either vocabulary or grammar. You choose the type when you create the category in "Enter vocabulary".
+A file is split into categories, and each category is either vocabulary or grammar. You choose the type when you create the category in mode 1.
 
 - **Vocabulary** categories print as a table: word, reading, translation.
 - **Grammar** categories hold explanations and entries, in the order you add them. An explanation prints as a paragraph, with the pinyin of its characters after them in parentheses; an entry prints indented, with the reading under each character and the translation, in smaller type, below. They take no notes.
 
 One file can hold both. The PDF prints the vocabulary first and the grammar after it, with a horizontal line between them.
 
-In "Enter vocabulary", a grammar category has an explanation box above the word, reading and translation fields. Create adds whatever you filled in to the end of the category: the explanation, the entry, or both, explanation first. A blank line in the box starts a new paragraph.
+In mode 1, a grammar category has an explanation box above the word, reading and translation fields. Create adds whatever you filled in to the end of the category: the explanation, the entry, or both, explanation first. A blank line in the box starts a new paragraph.
+
+To divide a category into parts, start a line of the explanation with `*`, as in `* 象形字 - pictographs`. It prints as a subtitle: behind a bullet, larger and in bold. The line after it starts a new paragraph, with no blank line needed.
 
 The explanation box has vim's two basic modes. You start in insert mode; Esc goes to normal mode, and Esc again leaves the box. Normal mode has:
 

@@ -13,7 +13,10 @@ class Entry:
 @dataclass
 class Explanation:
     """A paragraph of prose in a grammar category, written on its own line
-    between the category's entries. Only a grammar category holds any."""
+    between the category's entries. Only a grammar category holds any.
+
+    One that starts with `*` is a subtitle: it prints behind a bullet, larger
+    and in bold, without the `*`."""
 
     text: str
 
@@ -73,6 +76,20 @@ def ordered_categories(categories: list[Category]) -> list[Category]:
     writer saves them this way, the PDF prints them this way (with a rule
     between the two groups), and the trees list them this way."""
     return [c for c in categories if not c.grammar] + [c for c in categories if c.grammar]
+
+
+def subtitle_text(explanation: str) -> str | None:
+    """What a subtitle says, `explanation` without its `*`, or `None` if it
+    isn't one. The space after the `*` is optional, except that with another
+    `*` further on (`*Very* common`, `**`) the line is ordinary text without
+    it. So is a `*` with nothing after it."""
+    text = explanation.strip()
+    if not text.startswith("*"):
+        return None
+    rest = text[1:]
+    if "*" in rest and not rest.startswith(" "):
+        return None
+    return rest.strip() or None
 
 
 def explanation_problem(text: str) -> str | None:

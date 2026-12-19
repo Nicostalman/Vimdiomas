@@ -59,12 +59,14 @@ $endif$
 % look, so it's left unredefined.
 
 % Grammar. The look of a grammar category is all here: the renderer only says
-% what each thing is (\GrammarExplanation, \GrammarStructure, \GrammarExample).
+% what each thing is (\GrammarExplanation, \GrammarSubtitle, \GrammarStructure,
+% \GrammarExample).
 % Each is made of paragraphs of its own, and the space below it is an
 % \addvspace, so before a heading the larger of the two gaps counts, not both.
 % The page never breaks inside a structure or an example, nor right after an
-% explanation.
+% explanation or a subtitle.
 \newcommand{\GrammarExplanationGap}{0.45em}
+\newcommand{\GrammarSubtitleGap}{1.2em} % above it; below, an explanation's
 \newcommand{\GrammarStructureGap}{0.8em}
 \newcommand{\GrammarExampleGap}{0.8em}
 \newcommand{\GrammarTranslationGap}{0.05em} % between the pinyin and it
@@ -94,6 +96,20 @@ $endif$
 
 \newcommand{\GrammarExplanation}[1]{%
   \par\noindent #1\par\nopagebreak\addvspace{\GrammarExplanationGap}}
+
+% An explanation that starts with `*`: a heading inside the category, between
+% the category's own (\Large) and the text in size, behind a bullet. A page may
+% break before it, but not between the category's heading and it.
+\makeatletter
+\newcommand{\GrammarSubtitle}[1]{%
+  \par\if@nobreak\else\addpenalty{\@secpenalty}\addvspace{\GrammarSubtitleGap}\fi
+  \begingroup
+  \interlinepenalty=10000
+  \large\bfseries\raggedright\setlength{\leftskip}{1em}%
+  \noindent\llap{\makebox[1em][l]{\textbullet}}#1\par
+  \endgroup
+  \nopagebreak\addvspace{\GrammarExplanationGap}}
+\makeatother
 
 % A pattern such as 從 + A + 到: centered, at the explanations' size.
 \newcommand{\GrammarStructure}[1]{%

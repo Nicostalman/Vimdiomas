@@ -178,6 +178,27 @@ def test_render_markdown_explanation_is_escaped_and_curled():
     assert r"\GrammarExplanation{Use “A \& B” 50\%}" in markdown
 
 
+@pytest.mark.parametrize("text", ['* 象形字 - "A & B"', '*象形字 - "A & B"'])
+def test_an_explanation_starting_with_an_asterisk_is_a_subtitle(text):
+    deck = Deck(
+        title="Grammar",
+        categories=[Category(name="Use", grammar=True, entries=[Explanation(text)])],
+    )
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    assert r"\GrammarSubtitle{象形字 (xiàngxíngzì) - “A \& B”}" in markdown
+    assert r"\GrammarExplanation" not in markdown
+
+
+@pytest.mark.parametrize("text", ["*", "** two", "a * b", "*Very* common"])
+def test_any_other_asterisk_in_an_explanation_is_text(text):
+    deck = Deck(
+        title="Grammar",
+        categories=[Category(name="Use", grammar=True, entries=[Explanation(text)])],
+    )
+    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
+    assert rf"\GrammarExplanation{{{text}}}" in markdown
+
+
 def test_an_explanations_hanzi_get_their_pinyin_only_in_a_language_with_a_reading():
     deck = Deck(
         title="G",
@@ -421,6 +442,29 @@ def test_a_grammar_entry_is_never_split_across_pages(tmp_path):
         translations = re.findall(r"T(\d{3})k(\d{2})", text)
         assert text.count("zì") == sum(int(units) for _, units in translations)
         assert re.findall(r"N(\d{3})", text) == [index for index, _ in translations]
+
+
+@pytest.mark.integration
+def test_a_subtitle_prints_a_bullet_and_stays_with_what_follows(tmp_path):
+    """Over several pages, each subtitle is on the page of the text under it,
+    and the `*` is never printed."""
+    pypdf = pytest.importorskip("pypdf")
+    blocks = [
+        f"* S{index:03d} 字\n" + f"T{index:03d} " + "palabra " * (index * 13 % 60) + "\n"
+        for index in range(50)
+    ]
+    source = tmp_path / "G.md"
+    source.write_text("# G\n\n## Many [grammar]\n\n" + "\n".join(blocks), encoding="utf-8")
+    pdf = tmp_path / "G.pdf"
+
+    compile_file(source, pdf, kind=CHARACTER_PHONETIC)
+
+    pages = [page.extract_text() for page in pypdf.PdfReader(str(pdf)).pages]
+    assert len(pages) > 1
+    for text in pages:
+        assert re.findall(r"S(\d{3})", text) == re.findall(r"T(\d{3})", text)
+        assert "*" not in text
+    assert "".join(pages).count("•") == 50
 
 
 @pytest.mark.integration
