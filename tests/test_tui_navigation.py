@@ -13,9 +13,11 @@ import pytest
 from textual.widgets import Input, OptionList
 
 from vimdiomas.config import Config, LanguageConfig, NotebookConfig
+from vimdiomas.flashcards import Card
 from vimdiomas.languages import CHARACTER_PHONETIC
 from vimdiomas.tui.app import VimdiomasApp
 from vimdiomas.tui.screens.browse import BrowseScreen
+from vimdiomas.tui.screens.flashcards import CardFace, FlashcardScreen, FlashcardsMenuScreen
 from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.panels import Backpanel, Panel
@@ -50,6 +52,9 @@ def _notebook(config):
     )
 
 
+CARDS = [Card("牛肉", "niúròu", "beef"), Card("一", "yī", "one")]
+
+
 # Every menu but the landing one, which is the app's first screen.
 MENUS = {
     "main menu": lambda config: MainMenuScreen("Chinese"),
@@ -57,6 +62,7 @@ MENUS = {
     "add language": lambda config: AddLanguageScreen(),
     "remove language": lambda config: RemoveLanguageScreen(),
     "input method languages": lambda config: InputMethodLanguagesScreen(),
+    "flashcards menu": lambda config: FlashcardsMenuScreen(CARDS, kind=CHARACTER_PHONETIC),
 }
 
 # The screens with panels, and the id of the widget each one opens on.
@@ -64,13 +70,14 @@ PANEL_SCREENS = {
     "tree, mode 1": (lambda config: TreeScreen(_notebook(config)), "entry-tree"),
     "tree, mode 2": (lambda config: TreeScreen(_notebook(config)), "inspect-tree"),
     "tree, mode 3": (lambda config: TreeScreen(_notebook(config)), "inspect-tree"),
+    "tree, mode 4": (lambda config: TreeScreen(_notebook(config)), "inspect-tree"),
     "browse": (
         lambda config: BrowseScreen(config.tree_root("Chinese"), kind=CHARACTER_PHONETIC),
         "query",
     ),
 }
 
-TREE_SCREENS = ["tree, mode 1", "tree, mode 2", "tree, mode 3"]
+TREE_SCREENS = ["tree, mode 1", "tree, mode 2", "tree, mode 3", "tree, mode 4"]
 
 
 async def _open(pilot, screen):
@@ -133,6 +140,22 @@ async def test_escape_tab_and_shift_hjkl_leave_a_menu_on_its_list(config, name):
 async def test_q_on_a_menu_goes_back(config, name):
     async with VimdiomasApp(config).run_test() as pilot:
         await _open_menu(pilot, config, name)
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, LandingMenuScreen)
+
+
+async def test_a_flashcard_keeps_the_focus_and_q_goes_back(config):
+    """Like a menu, it has nothing to climb to."""
+    async with VimdiomasApp(config).run_test() as pilot:
+        await _open(pilot, FlashcardScreen(CARDS, first="word"))
+        card = pilot.app.screen.query_one(CardFace)
+        assert pilot.app.focused is card
+        for key in ("escape", "tab", "H", "J", "K", "L"):
+            await pilot.press(key)
+            await pilot.pause()
+            assert pilot.app.focused is card, key
 
         await pilot.press("q")
         await pilot.pause()

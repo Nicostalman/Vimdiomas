@@ -10,6 +10,7 @@ LanguagesScreen Backpanel,
 TreeLocationScreen Backpanel,
 InputMethodScreen Backpanel,
 PathScreen Backpanel,
+FlashcardScreen Backpanel,
 InputMethodSettingsScreen Backpanel,
 NavigationScreen Backpanel {
     align: center middle;
@@ -135,7 +136,7 @@ VimTree {
     overflow-y: auto;
 }
 
-/* The Tree screen's two panels, the same size in its three modes, so
+/* The Tree screen's two panels, the same size in its four modes, so
    nothing moves when the mode changes. */
 EntryView,
 InspectView {
@@ -156,7 +157,8 @@ InspectView {
 }
 
 .mode-bar {
-    width: auto;
+    width: 1fr;
+    height: auto;
     padding: 0 1;
     margin-bottom: 1;
     color: $text-muted;
@@ -321,6 +323,42 @@ InspectTree.mode-pdf {
 
 InspectTree.mode-md {
     border: round $mode-md;
+}
+
+InspectTree.mode-flashcards {
+    border: round $mode-flashcards;
+}
+
+/* The question stays where it is when the card is turned over, and the
+   legend is always two lines tall, so only a long answer moves anything. */
+CardFace {
+    width: 60;
+    max-width: 100%;
+    height: auto;
+    min-height: 11;
+    border: round $foreground 50%;
+    padding: 2 3;
+    margin: 1 0;
+}
+
+CardFace Static {
+    width: 100%;
+    text-align: center;
+}
+
+#card-question {
+    text-style: bold;
+    margin-bottom: 1;
+}
+
+#cards-left {
+    width: auto;
+    color: $text-muted;
+}
+
+FlashcardScreen .key-legend {
+    width: auto;
+    height: 2;
 }
 
 #mode-badge {

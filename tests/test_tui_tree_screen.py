@@ -1,6 +1,7 @@
 """The Tree screen's modes: changing between them, and what one carries over to
 the other. What each mode does on its own is in `test_tui_entry_screen.py`
-(mode 1) and `test_tui_inspect_tree.py` (modes 2 and 3)."""
+(mode 1), `test_tui_inspect_tree.py` (modes 2 and 3) and
+`test_tui_flashcards.py` (mode 4)."""
 
 import threading
 from pathlib import Path
@@ -73,7 +74,7 @@ def _labels(tree):
     return [str(tree.get_node_at_line(i).label) for i in range(tree.last_line + 1)]
 
 
-async def test_1_2_and_3_change_the_mode_with_the_tree_focused(config):
+async def test_1_2_3_and_4_change_the_mode_with_the_tree_focused(config):
     async with VimdiomasApp(config).run_test() as pilot:
         screen = await _open(pilot)
         assert screen.mode == "vocabulary"
@@ -82,6 +83,7 @@ async def test_1_2_and_3_change_the_mode_with_the_tree_focused(config):
         for key, mode, panels, tree_id in [
             ("2", "pdf", ["inspect-panel", "preview-panel"], "inspect-tree"),
             ("3", "md", ["inspect-panel", "preview-panel"], "inspect-tree"),
+            ("4", "flashcards", ["inspect-panel", "preview-panel"], "inspect-tree"),
             ("1", "vocabulary", ["tree-panel", "entry-form"], "entry-tree"),
             ("3", "md", ["inspect-panel", "preview-panel"], "inspect-tree"),
         ]:
@@ -118,6 +120,19 @@ async def test_the_panels_and_the_legend_stay_put_across_modes(config):
             )
         assert regions[0] == regions[1] == regions[2]
         assert legends[0] == legends[1] == legends[2]
+
+
+@pytest.mark.parametrize("width, lines", [(80, 2), (120, 1)])
+async def test_the_mode_bar_shows_every_mode_however_narrow(config, width, lines):
+    async with VimdiomasApp(config).run_test(size=(width, 40)) as pilot:
+        screen = await _open(pilot)
+        for key in "1234":
+            await _press(pilot, key)
+            [bar] = [b for b in screen.query(ModeBar) if b.region.width]
+            assert str(bar.render()).split() == "1 Vocabulary 2 PDF 3 MD 4 Flashcards".split()
+            shown = str(bar.render()).splitlines()
+            assert len(shown) == bar.content_size.height == lines
+            assert max(map(len, shown)) <= bar.content_size.width
 
 
 async def test_the_legend_stays_in_view_under_a_long_tree(config, vocab):

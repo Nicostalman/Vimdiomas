@@ -25,17 +25,29 @@ The whole list is in Settings, under "Navigation".
 
 ## The tree
 
-"Tree" shows your notebook in three modes. Change between them with their number:
+"Tree" shows your notebook in four modes. Change between them with their number:
 
 | Key | Mode | Shows | What you can do |
 | --- | --- | --- | --- |
 | 1 | Vocabulary | files and their categories | add words and grammar; delete (d), rename (r) and move (o) categories |
 | 2 | PDF | files, with the compiled PDF beside them | open the PDF (enter); delete (d), rename (r) and create (m) files, create directories (n) |
 | 3 | MD | files, with their markdown beside them | the same, but enter opens the file in Neovim |
+| 4 | Flashcards | files, with how many cards each one makes | study a file's vocabulary (enter) |
 
 `u` takes back the last change of the mode you are in: a category deleted or renamed in mode 1, a file or directory deleted in modes 2 and 3. It works until you leave the tree.
 
 The PDF is compiled in the background every time you change a file, so it is ready in a second or two.
+
+### Flashcards
+
+In mode 4, enter on a file makes a card of each word in it, in random order. Grammar categories are left out. First choose which side to see: the word, or the translation.
+
+Enter turns the card over; the answer includes the word's note, if it has one. Then say whether you knew it:
+
+- `1`: you knew it, and the card leaves the pile.
+- `2`: you didn't, and it goes to the bottom of the pile.
+
+The cards come round until you know them all, or until you leave with `q`. Nothing is saved: the next time, the pile is whole again.
 
 ## Vocabulary and grammar
 
