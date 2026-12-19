@@ -1,7 +1,7 @@
 from textual.widgets import OptionList
 
 from vimdiomas.languages import is_functional
-from vimdiomas.tui.screens.main_menu import MainMenuScreen
+from vimdiomas.tui.screens.main_menu import MainMenuScreen, tallest_banner_menu
 from vimdiomas.tui.screens.panels import MenuOption, MenuScreen
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 from vimdiomas.tui.screens.settings import SettingsScreen
@@ -9,6 +9,9 @@ from vimdiomas.tui.screens.settings import SettingsScreen
 
 class LandingMenuScreen(MenuScreen):
     SHOW_BANNER = True
+
+    def tallest_menu(self) -> int:
+        return tallest_banner_menu(self.app.config)
 
     def menu_options(self) -> list[MenuOption]:
         return [
