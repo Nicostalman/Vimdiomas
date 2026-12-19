@@ -14,6 +14,8 @@ from vimdiomas.tui.screens.tree import TreeScreen
 
 
 class MainMenuScreen(MenuScreen):
+    SHOW_BANNER = True
+
     def __init__(self, language: str) -> None:
         super().__init__()
         self.language = language

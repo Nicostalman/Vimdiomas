@@ -8,6 +8,8 @@ from vimdiomas.tui.screens.settings import SettingsScreen
 
 
 class LandingMenuScreen(MenuScreen):
+    SHOW_BANNER = True
+
     def menu_options(self) -> list[MenuOption]:
         return [
             *(

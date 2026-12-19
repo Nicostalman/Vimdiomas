@@ -1,3 +1,5 @@
+/* The colours behind the `$` names are in `palette.py`. */
+
 MenuScreen Backpanel {
     align: center middle;
 }
@@ -67,7 +69,7 @@ InputMethodSettingsScreen .wizard-panel {
 }
 
 .select-field:focus .select-display {
-    background: $primary-muted;
+    background: $block-cursor-blurred-background;
 }
 
 /* The deployed list. Grows with its content; the panel or backpanel it sits
@@ -122,7 +124,7 @@ VimTree {
 }
 
 .backpanel {
-    /* Always accent, unlike `.panel` — the backpanel's own focus state is
+    /* Always `$accent`, unlike `.panel` — the backpanel's own focus state is
        already visible indirectly (every panel inside it dims when focus
        moves away from the backpanel), so its own border never needs to
        change to communicate that. */
@@ -196,7 +198,7 @@ ClickToggle {
 }
 
 ClickToggle:hover {
-    background: $primary-muted;
+    background: $block-cursor-blurred-background;
 }
 
 ClickToggle.on {
@@ -220,6 +222,11 @@ TextField {
 .tree-panel .key-legend {
     padding: 0 1;
     margin-top: 1;
+}
+
+Banner {
+    width: auto;
+    margin-bottom: 2;
 }
 
 .menu-legend {
@@ -268,11 +275,11 @@ BrowseScreen #empty-state {
 }
 
 #mode-badge.mode-filename {
-    color: red;
+    color: $mode-pdf;
 }
 
 #mode-badge.mode-content {
-    color: blue;
+    color: $mode-md;
 }
 
 /* Notifications stay over the tree panel on this screen: the
@@ -309,11 +316,11 @@ TreeScreen Toast {
 }
 
 InspectTree.mode-pdf {
-    border: round red;
+    border: round $mode-pdf;
 }
 
 InspectTree.mode-md {
-    border: round blue;
+    border: round $mode-md;
 }
 
 #mode-badge {
@@ -352,9 +359,9 @@ ConfirmDialog, PromptDialog {
 }
 
 /* Mode 1's grab mode (`o` on a category): the held category's cursor
-   turns warning-coloured, so a move can't be mistaken for browsing. */
+   changes colour, so a move can't be mistaken for browsing. */
 EntryTree.grabbing > .tree--cursor {
-    background: $warning;
+    background: $held;
     color: $text;
     text-style: bold;
 }

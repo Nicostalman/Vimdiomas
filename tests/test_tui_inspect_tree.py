@@ -5,7 +5,7 @@ from textual.app import App
 
 from vimdiomas.config import NotebookConfig
 from vimdiomas.languages import CHARACTER_PHONETIC
-from vimdiomas.tui.app import VimdiomasApp
+from vimdiomas.tui.palette import ThemedApp
 from vimdiomas.tui.screens.inspect import InspectTree
 from vimdiomas.tui.screens.panels import Panel
 from vimdiomas.tui.screens.tree import TreeScreen
@@ -1875,10 +1875,8 @@ async def test_md_mode_draws_no_page_around_a_dialog(source_tree, shows_page):
         assert _images(writes) == 0
 
 
-class _StyledHostApp(_HostApp):
+class _StyledHostApp(_HostApp, ThemedApp):
     """Toast placement comes from the app's own stylesheet."""
-
-    CSS_PATH = VimdiomasApp.CSS_PATH
 
 
 @pytest.mark.parametrize("size", [(100, 30), (101, 31), (200, 50), (60, 24)])
@@ -1901,9 +1899,7 @@ async def test_toasts_stay_inside_the_tree_panel(source_tree, size):
 async def test_other_screens_keep_their_toasts_bottom_right(source_tree):
     from vimdiomas.tui.screens.browse import BrowseScreen
 
-    class _BrowseApp(App):
-        CSS_PATH = VimdiomasApp.CSS_PATH
-
+    class _BrowseApp(ThemedApp):
         def on_mount(self) -> None:
             self.push_screen(BrowseScreen(source_tree, kind=CHARACTER_PHONETIC))
 

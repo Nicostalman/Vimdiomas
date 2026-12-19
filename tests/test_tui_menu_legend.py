@@ -3,11 +3,11 @@
 pinned independently of any real menu's wording."""
 
 import pytest
-from textual.app import App
 from textual.widgets.option_list import Option
 
 from vimdiomas.config import Config, LanguageConfig
 from vimdiomas.tui.app import VimdiomasApp
+from vimdiomas.tui.palette import ThemedApp
 from vimdiomas.tui.screens.base import MenuLegend
 from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
@@ -25,9 +25,7 @@ class _TestMenu(MenuScreen):
         return type(self).options
 
 
-class _TestApp(App):
-    CSS_PATH = VimdiomasApp.CSS_PATH
-
+class _TestApp(ThemedApp):
     def __init__(self, screen):
         super().__init__()
         self._screen = screen

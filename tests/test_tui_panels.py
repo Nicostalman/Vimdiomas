@@ -1,9 +1,8 @@
-from pathlib import Path
-
 import pytest
 from textual.app import App, ComposeResult
 from textual.containers import Horizontal
 
+from vimdiomas.tui.palette import ThemedApp
 from vimdiomas.tui.screens.base import literal
 from vimdiomas.tui.screens.panels import (
     Backpanel,
@@ -14,8 +13,6 @@ from vimdiomas.tui.screens.panels import (
     SelectField,
     TextField,
 )
-
-APP_TCSS = Path(__file__).parent.parent / "src" / "vimdiomas" / "tui" / "app.tcss"
 
 
 class _HostScreen(PanelScreen):
@@ -634,9 +631,7 @@ class _TallHostScreen(PanelScreen):
                     yield TextField(id=f"field-{i}")
 
 
-class _TallHostApp(App):
-    CSS_PATH = APP_TCSS
-
+class _TallHostApp(ThemedApp):
     def on_mount(self) -> None:
         self.push_screen(_TallHostScreen())
 
@@ -651,9 +646,7 @@ class _ShortHostScreen(PanelScreen):
                     yield TextField(id=f"field-{i}")
 
 
-class _ShortHostApp(App):
-    CSS_PATH = APP_TCSS
-
+class _ShortHostApp(ThemedApp):
     def on_mount(self) -> None:
         self.push_screen(_ShortHostScreen())
 
@@ -712,9 +705,7 @@ async def test_a_backpanel_with_many_panels_scrolls_and_focus_follows():
                     with Panel(id=f"panel-{i}"):
                         yield TextField(id=f"field-{i}")
 
-    class _ManyPanelsApp(App):
-        CSS_PATH = APP_TCSS
-
+    class _ManyPanelsApp(ThemedApp):
         def on_mount(self) -> None:
             self.push_screen(_ManyPanelsScreen())
 
