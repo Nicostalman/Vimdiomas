@@ -3,13 +3,14 @@
 Numbered pinyin looks like "ni3hao3" (tone digits 1-4, with 5 or 0 for neutral).
 Tone-marked pinyin looks like "nǐhǎo". `v` and `u:` are both accepted as `ü` on
 input; `u:` is the canonical spelling produced on output.
+
+`pypinyin` is imported by the functions that use it, never at the top: reading
+its dictionaries takes longer than everything else the app loads to open.
 """
 
 import re
 import unicodedata
 from functools import lru_cache
-
-from pypinyin import Style, pinyin as _pypinyin
 
 # Tone-marked vowel forms, indexed [tone1, tone2, tone3, tone4] for each bare vowel.
 _TONE_MARKS = {
@@ -279,9 +280,17 @@ def syllable_count(numbered: str) -> int:
     return len(_SYLLABLE_RE.findall(numbered))
 
 
+def load_dictionaries() -> None:
+    """Import `pypinyin` ahead of the first guess. Safe in a thread: a guess
+    made meanwhile waits for the same import."""
+    import pypinyin  # noqa: F401
+
+
 def _guess_run(run: str) -> str:
     """The numbered pinyin of a run of consecutive hanzi, read as a whole."""
-    groups = _pypinyin(run, style=Style.TONE3, neutral_tone_with_five=True)
+    from pypinyin import Style, pinyin
+
+    groups = pinyin(run, style=Style.TONE3, neutral_tone_with_five=True)
     return "".join(group[0] for group in groups)
 
 

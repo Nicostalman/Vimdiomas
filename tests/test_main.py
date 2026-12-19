@@ -471,3 +471,12 @@ def test_doctor_cli_exit_status_ignores_a_missing_optional_check(tmp_path, monke
     )
 
     main_module._doctor()  # no SystemExit
+
+
+def test_opening_the_app_does_not_load_the_pinyin_dictionaries():
+    """In a process of its own: the other tests have loaded them in this one."""
+    code = "import sys, vimdiomas.cli; print('pypinyin' in sys.modules)"
+    result = subprocess.run(
+        [sys.executable, "-c", code], capture_output=True, text=True, check=True
+    )
+    assert result.stdout.strip() == "False"
