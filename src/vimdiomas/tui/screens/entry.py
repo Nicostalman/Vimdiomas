@@ -191,6 +191,8 @@ class CategoryChange:
     putting the old file back, which would lose whatever was added since."""
 
     path: Path
+    # Whether `u` has already said why it can't be undone.
+    refused = False
 
     @property
     def name_before(self) -> str:
@@ -702,22 +704,59 @@ class EntryView(Horizontal):
             return None
         # The order the tree lists them in, and the file will be saved in.
         deck.categories = ordered_categories(deck.categories)
+        index = self._category_index(deck, data)
+        return None if index is None else (data, deck, index)
+
+    def _category_index(self, deck: Deck, data: NodeData) -> int | None:
+        """Where the category `data` names is in `deck`, or `None` having said
+        why it can't be told."""
         found = [i for i, c in enumerate(deck.categories) if c.name == data.category_name]
-        if len(found) != 1:
-            # A file written by hand can repeat a name, and the tree can't
-            # tell the two apart: better none than the wrong one.
-            problem = "appears more than once" if found else "is no longer"
+        if len(found) == 1:
+            return found[0]
+        # A file written by hand can repeat a name, and the tree can't tell
+        # the two apart: better none than the wrong one.
+        problem = "appears more than once" if found else "is no longer"
+        self.notify(
+            f"{data.category_name} {problem} in {data.file_path.name}.",
+            severity="error",
+            markup=False,
+        )
+        return None
+
+    def _category_to_fill(self, deck: Deck, target: NodeData) -> Category | None:
+        """The category of `deck` the form adds to, or `None` having said why
+        there is none. The file may have been edited outside the app while the
+        form was being filled in, the category's type included, and the form
+        is made for one type."""
+        index = self._category_index(deck, target)
+        if index is None:
+            return None
+        category = deck.categories[index]
+        if category.grammar != target.grammar:
+            now = "a grammar" if category.grammar else "a vocabulary"
             self.notify(
-                f"{data.category_name} {problem} in {data.file_path.name}.",
+                f"{category.name} is now {now} category in {target.file_path.name}.",
                 severity="error",
                 markup=False,
             )
             return None
-        return data, deck, found[0]
+        return category
 
-    def _save(self, deck: Deck, path: Path) -> None:
-        save(deck, path, kind=self.config.kind)
+    def _save(self, deck: Deck, path: Path) -> bool:
+        """Write `deck` and have it compiled. A file that can't be written is
+        reported, stays as it was and gives `False`: every caller stops there,
+        with the form and the history as they are."""
+        try:
+            save(deck, path, kind=self.config.kind)
+        except OSError as exc:
+            self.notify(
+                f"Could not save {path.name}: {exc.strerror or exc}.",
+                severity="error",
+                markup=False,
+            )
+            return False
         self._compile(path)
+        return True
 
     def action_delete_category(self) -> None:
         found = self._category_under_cursor("deleted")
@@ -737,7 +776,8 @@ class EntryView(Horizontal):
                 return
             _, deck, index = found
             category = deck.categories.pop(index)
-            self._save(deck, data.file_path)
+            if not self._save(deck, data.file_path):
+                return
             self._undo.append(DeletedCategory(data.file_path, category, index))
             if deck.categories:
                 # The next category, or the one before when it was the last.
@@ -770,7 +810,8 @@ class EntryView(Horizontal):
                 self.notify(f"{name} already exists.", severity="error", markup=False)
                 return
             deck.categories[index].name = name
-            self._save(deck, data.file_path)
+            if not self._save(deck, data.file_path):
+                return
             self._undo.append(RenamedCategory(data.file_path, old_name, name))
             self._rebuild_tree(_is_category(data.file_path, name))
             self.notify(f"{old_name} renamed to {name}.", markup=False)
@@ -779,26 +820,35 @@ class EntryView(Horizontal):
 
     def action_undo_category(self) -> None:
         """Take back the last delete or rename of a category. One in a file
-        that is itself deleted (modes 2 and 3) waits until it is restored."""
+        that is itself deleted (modes 2 and 3) waits until it is restored.
+
+        A change leaves the history only once it is undone and saved. One that
+        can't be undone says why and stays, for when what is in its way is
+        gone; until then, the next `u` goes on to the change before it."""
         if self._refuse_while_grabbing():
             return
-        change = next(
-            (c for c in reversed(self._undo) if not self._is_hidden(c.path)), None
-        )
-        if change is None:
+        problem = None
+        for change in reversed(self._undo):
+            if self._is_hidden(change.path):
+                continue
+            deck = self._read_deck(NodeData(kind="file", file_path=change.path))
+            if deck is None:
+                return
+            refusal = change.undo(deck)
+            if refusal is None:
+                if self._save(deck, change.path):
+                    self._undo.remove(change)
+                    self._rebuild_tree(_is_category(change.path, change.name_before))
+                    self.notify(f"Restored {change.name_before}.", markup=False)
+                return
+            problem = problem or refusal
+            if not change.refused:
+                change.refused = True
+                break
+        if problem is None:
             self.notify("Nothing to undo.", severity="warning")
-            return
-        deck = self._read_deck(NodeData(kind="file", file_path=change.path))
-        if deck is None:
-            return
-        self._undo.remove(change)
-        problem = change.undo(deck)
-        if problem is not None:
+        else:
             self.notify(problem, severity="error", markup=False)
-            return
-        self._save(deck, change.path)
-        self._rebuild_tree(_is_category(change.path, change.name_before))
-        self.notify(f"Restored {change.name_before}.", markup=False)
 
     def _is_hidden(self, path: Path) -> bool:
         return any(hidden == path or hidden in path.parents for hidden in self._hidden)
@@ -824,7 +874,9 @@ class EntryView(Horizontal):
         # Anything the tree didn't list (the file changed since it was
         # read) keeps its place after the rest rather than being lost.
         deck.categories = reordered + remaining
-        self._save(deck, path)
+        if not self._save(deck, path):
+            self._rebuild_tree(_moved)
+            return
         if remaining:
             self._rebuild_tree(_moved)
         self.notify(f"{event.moved} moved.", markup=False)
@@ -1005,7 +1057,7 @@ class EntryView(Horizontal):
             syllables = len(found)
         else:
             try:
-                normalised = normalise(reading)
+                normalised = normalise(reading, word)
             except ValueError:
                 self._refuse_reading(f'"{reading}" isn\'t pinyin.')
                 return None
@@ -1058,12 +1110,15 @@ class EntryView(Horizontal):
             return
 
         if target.kind == "category":
-            category = next(c for c in deck.categories if c.name == target.category_name)
+            category = self._category_to_fill(deck, target)
+            if category is None:
+                return
             category.entries.append(entry)
         elif target.kind == "uncategorized":
             deck.uncategorized.append(entry)
 
-        self._save(deck, path)
+        if not self._save(deck, path):
+            return
 
         self._clear_form()
         self.notify(f"{word} added successfully!", markup=False)
@@ -1102,12 +1157,15 @@ class EntryView(Horizontal):
         deck = self._read_deck(target)
         if deck is None:
             return
-        category = next(c for c in deck.categories if c.name == target.category_name)
+        category = self._category_to_fill(deck, target)
+        if category is None:
+            return
         category.entries.extend(Explanation(paragraph) for paragraph in paragraphs)
         if entry is not None:
             category.entries.append(entry)
 
-        self._save(deck, path)
+        if not self._save(deck, path):
+            return
 
         self._clear_form()
         self._apply_target_state(target)
@@ -1164,7 +1222,8 @@ class EntryView(Horizontal):
         if deck is None:
             return
         deck.categories.append(Category(name=category_name, entries=[], grammar=grammar))
-        self._save(deck, path)
+        if not self._save(deck, path):
+            return
 
         # Listed where the file lays it out: a grammar category last, a
         # vocabulary one after the other vocabulary categories, before the

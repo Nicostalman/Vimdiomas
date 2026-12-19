@@ -175,32 +175,58 @@ def _strip_tones(marked: str) -> tuple[str, list[str | None]]:
     return "".join(bare_chars), tones
 
 
-def _segment(bare: str) -> list[str]:
+@lru_cache(maxsize=None)
+def _readings(hanzi: str) -> frozenset[str]:
+    """Every syllable `hanzi` can be read as, without its tone."""
+    from pypinyin import pinyin_dict
+
+    readings = pinyin_dict.pinyin_dict.get(ord(hanzi), "")
+    return frozenset(_strip_tones(reading)[0] for reading in readings.split(",") if reading)
+
+
+def _segment(bare: str, tones: list[str | None], hanzi: str) -> list[str]:
+    """Split toneless pinyin into syllables, none with more than one tone.
+
+    Where several splits are left, the one `hanzi` reads as in the most
+    places: the app writes no apostrophes, so "fangan" is fang-an for 方案 but
+    fan-gan for 反感. After that, as pinyin is spelt: a syllable that starts
+    with a vowel inside a word would have had an apostrophe. And after that,
+    the longest syllables first."""
     valid = _valid_syllables()
     n = len(bare)
 
+    # The best split from `i` on, where syllable number `count` starts: how
+    # many of its syllables the hanzi have, how many start with a vowel
+    # (negated: fewer is better), and the syllables.
     @lru_cache(maxsize=None)
-    def rec(i: int) -> list[str] | None:
+    def rec(i: int, count: int) -> tuple[int, int, list[str]] | None:
         if i == n:
-            return []
+            return 0, 0, []
+        best = None
         for j in range(min(n, i + 6), i, -1):
             piece = bare[i:j]
-            if piece in valid:
-                rest = rec(j)
-                if rest is not None:
-                    return [piece] + rest
-        return None
+            if piece not in valid or sum(tone is not None for tone in tones[i:j]) > 1:
+                continue
+            rest = rec(j, count + 1)
+            if rest is None:
+                continue
+            read = count < len(hanzi) and piece in _readings(hanzi[count])
+            split = (rest[0] + read, rest[1] - (i > 0 and piece[0] in "aeo"), [piece] + rest[2])
+            if best is None or split[:2] > best[:2]:
+                best = split
+        return best
 
-    result = rec(0)
+    result = rec(0, 0)
     if result is None:
         raise ValueError(f"cannot segment pinyin: {bare!r}")
-    return result
+    return result[2]
 
 
-def from_tone_marks(marked: str) -> str:
-    """Tone-marked pinyin ("nǐhǎo") to numbered pinyin ("ni3hao3")."""
+def from_tone_marks(marked: str, hanzi: str = "") -> str:
+    """Tone-marked pinyin ("nǐhǎo") to numbered pinyin ("ni3hao3"). `hanzi`,
+    when known, is what it is the reading of, one hanzi per syllable."""
     bare, tones = _strip_tones(marked)
-    syllables = _segment(bare)
+    syllables = _segment(bare, tones, hanzi)
 
     out = []
     pos = 0
@@ -235,7 +261,8 @@ def is_syllable(numbered: str) -> bool:
     return _is_known(numbered[:-1].replace("u:", "ü").replace("v", "ü"))
 
 
-def _normalise_run(run: str) -> str:
+def _normalise_run(run: str, hanzi: str = "") -> str:
+    """One lowercased run; `hanzi` is the word's from the run's first on."""
     out = []
     position = 0
     while position < len(run):
@@ -243,7 +270,7 @@ def _normalise_run(run: str) -> str:
         letters, digit = step.groups()
         position = step.end()
         if not digit:
-            out.append(from_tone_marks(letters))
+            out.append(from_tone_marks(letters, hanzi[len(out) :]))
             continue
         bare = letters.replace("u:", "ü").replace("v", "ü")
         if digit not in "012345" or not _is_known(bare):
@@ -252,17 +279,19 @@ def _normalise_run(run: str) -> str:
     return "".join(out)
 
 
-def normalise(text: str) -> str:
+def normalise(text: str, word: str = "") -> str:
     """A hand-typed reading to the stored numbered form:
-    "xiǎo/zhōng/dàhào" is "xiao3/zhong1/da4hao4", and "ma" is "ma5".
+    "xiǎo/zhōng/dàhào" is "xiao3/zhong1/da4hao4", and "ma" is "ma5". The
+    `word` it reads, when given, says where an ambiguous syllable ends.
 
     Punctuation, symbols and spaces between the syllables are kept as typed.
     Raises `ValueError` for anything that cannot be read as pinyin."""
     out = []
     position = 0
+    hanzi = "".join(filter(is_hanzi, word))
     for run in _PINYIN_RUN_RE.finditer(text):
         out.append(_checked_between_runs(text[position : run.start()]))
-        out.append(_normalise_run(run.group().lower()))
+        out.append(_normalise_run(run.group().lower(), hanzi[syllable_count("".join(out)) :]))
         position = run.end()
     out.append(_checked_between_runs(text[position:]))
     return "".join(out)
@@ -410,12 +439,14 @@ def normalise_grammar(word: str, reading: str) -> str:
     pinyin when the word has hanzi still missing a syllable."""
     if _aligned_syllables(word, reading) is not None:
         return reading
-    hanzi = sum(map(is_hanzi, word))
+    hanzi = "".join(filter(is_hanzi, word))
 
     def convert(with_neutral: bool) -> str:
+        syllables = 0
         plain = [unit for unit in _word_units(word) if not is_hanzi(unit[0])]
 
         def convert_run(match: re.Match) -> str:
+            nonlocal syllables
             run = match.group()
             if run in plain:
                 plain.remove(run)
@@ -424,14 +455,16 @@ def normalise_grammar(word: str, reading: str) -> str:
             if not with_neutral and not _is_toned(lowered):
                 return run
             try:
-                return _normalise_run(lowered)
+                converted = _normalise_run(lowered, hanzi[syllables:])
             except ValueError:
                 return run
+            syllables += syllable_count(converted)
+            return converted
 
         return _GRAMMAR_RUN_RE.sub(convert_run, reading)
 
     converted = convert(with_neutral=False)
-    if len(grammar_syllables(word, converted)) < hanzi:
+    if len(grammar_syllables(word, converted)) < len(hanzi):
         converted = convert(with_neutral=True)
     return converted
 
@@ -453,7 +486,7 @@ def annotate_hanzi(text: str, *, unsupported: list[str] | None = None) -> str:
         rest = match.group()[len(run) :]
         if inside is not None:
             try:
-                typed = normalise(inside)
+                typed = normalise(inside, run)
             except ValueError:
                 typed = ""
             if syllable_count(typed) == len(run):

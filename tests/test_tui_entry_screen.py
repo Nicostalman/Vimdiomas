@@ -3043,3 +3043,169 @@ async def test_a_held_category_is_dropped_before_it_can_be_deleted(ordered_tree)
         await _press(pilot, "d")
         assert tree.grabbing
         assert _messages(pilot) == ["Drop the category first (o)."]
+
+
+async def test_an_undo_that_is_refused_can_be_tried_again(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        tree = await _cursor_on(pilot, "B")
+        await _press(pilot, "d")
+        await _press(pilot, "y")
+        without_b = path.read_text(encoding="utf-8")
+        path.write_text(without_b + "\n## B\n", encoding="utf-8")
+        tree.focus()
+        for _ in range(2):
+            await _press(pilot, "u")
+            assert _messages(pilot)[-1] == (
+                "There is a new B: the deleted one can't be restored."
+            )
+
+        path.write_text(without_b, encoding="utf-8")
+        await _press(pilot, "u")
+        assert path.read_text(encoding="utf-8") == before
+
+
+async def test_a_refused_undo_does_not_block_the_ones_before_it(ordered_tree):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    app = _HostApp(ordered_tree)
+    async with app.run_test() as pilot:
+        await _cursor_on(pilot, "C")
+        await _rename_to(pilot, "C2")
+        await _cursor_on(pilot, "B")
+        await _press(pilot, "d")
+        await _press(pilot, "y")
+        with path.open("a", encoding="utf-8") as f:
+            f.write("\n## B\n")
+        await _press(pilot, "u")
+        assert "## C2" in _headings(path)
+        await _press(pilot, "u")
+        assert "## C" in _headings(path) and "## C2" not in _headings(path)
+
+
+# -- a file that changed, or can't be written, while the form was filled in --
+
+
+_FOOD = "# Food\n\n"
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("## Meat\n\n一\tyi1\tone\n\n## Meat\n", "Meat appears more than once in Food.md."),
+        ("## Fish\n", "Meat is no longer in Food.md."),
+        ("## Meat [grammar]\n", "Meat is now a grammar category in Food.md."),
+    ],
+)
+async def test_create_writes_nothing_when_its_category_is_not_there(source_tree, text, message):
+    path = source_tree / "Vocabulary" / "Food.md"
+    async with _HostApp(source_tree).run_test() as pilot:
+        await _on_meat(pilot)
+        await _fill(pilot, word="你", translation="you", note="a note")
+        path.write_text(_FOOD + text, encoding="utf-8")
+
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+
+        assert _errors(pilot) == [message]
+        assert path.read_text(encoding="utf-8") == _FOOD + text
+        assert _value(pilot, "word") == "你"
+        assert _value(pilot, "translation") == "you"
+        assert _value(pilot, "note") == "a note"
+
+
+@pytest.mark.parametrize(
+    "text, message",
+    [
+        ("## Conjunctions [grammar]\n\n## Conjunctions [grammar]\n", "Conjunctions appears more than once in G.md."),
+        ("## Other [grammar]\n", "Conjunctions is no longer in G.md."),
+        ("## Conjunctions\n", "Conjunctions is now a vocabulary category in G.md."),
+    ],
+)
+async def test_a_grammar_create_writes_nothing_when_its_category_is_not_there(
+    grammar_tree, text, message
+):
+    path = grammar_tree / "Grammar" / "G.md"
+    async with _HostApp(grammar_tree).run_test() as pilot:
+        await _on_conjunctions(pilot)
+        pilot.app.screen.query_one("#explanation").value = "Also."
+        path.write_text("# G\n\n" + text, encoding="utf-8")
+
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+
+        assert _errors(pilot) == [message]
+        assert path.read_text(encoding="utf-8") == "# G\n\n" + text
+        assert pilot.app.screen.query_one("#explanation").value == "Also."
+
+
+def _full_disk(*args, **kwargs):
+    raise OSError(28, "No space left on device")
+
+
+_NOT_SAVED = "Could not save {}: No space left on device."
+
+
+async def test_create_that_cannot_write_keeps_the_form_for_another_try(source_tree, monkeypatch):
+    path = source_tree / "Vocabulary" / "Food.md"
+    before = path.read_bytes()
+    async with _HostApp(source_tree).run_test() as pilot:
+        await _on_meat(pilot)
+        await _fill(pilot, word="你", translation="you", note="a note")
+        with monkeypatch.context() as patch:
+            patch.setattr("vimdiomas.writer.tempfile.mkstemp", _full_disk)
+            pilot.app.screen.entry._create_entry()
+            await pilot.pause()
+
+        assert _messages(pilot) == [_NOT_SAVED.format("Food.md")]
+        assert path.read_bytes() == before
+        assert _value(pilot, "word") == "你"
+        assert _value(pilot, "translation") == "you"
+        assert _value(pilot, "note") == "a note"
+
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+        assert [entry.word for entry in _meat_entries(source_tree)] == ["牛肉", "你"]
+
+
+async def test_category_changes_that_cannot_be_written_change_nothing(ordered_tree, monkeypatch):
+    path = ordered_tree / "Vocabulary" / "F.md"
+    async with _HostApp(ordered_tree).run_test() as pilot:
+        tree = await _cursor_on(pilot, "C")
+        await _press(pilot, "d")
+        await _press(pilot, "y")
+        before = path.read_text(encoding="utf-8")
+        listed = [str(n.label) for n in _find_all(tree.root, "category")]
+
+        await _cursor_on(pilot, "A")
+        with monkeypatch.context() as patch:
+            patch.setattr("vimdiomas.writer.tempfile.mkstemp", _full_disk)
+            await _press(pilot, "d")
+            await _press(pilot, "y")
+            await _rename_to(pilot, "A2")
+            await _press(pilot, "o", "j", "o")
+            await _press(pilot, "u")
+
+        assert _messages(pilot)[-4:] == [_NOT_SAVED.format("F.md")] * 4
+        assert path.read_text(encoding="utf-8") == before
+        assert [str(n.label) for n in _find_all(tree.root, "category")] == listed
+
+        # The history kept the one change that was made.
+        await _press(pilot, "u")
+        assert "## C" in _headings(path)
+
+
+async def test_a_category_that_cannot_be_written_is_not_listed(source_tree, monkeypatch):
+    async with _HostApp(source_tree).run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "new_category", file_name="Food.md"))
+        await pilot.pause()
+        pilot.app.screen.query_one("#category-name").value = "Fish"
+        monkeypatch.setattr("vimdiomas.writer.tempfile.mkstemp", _full_disk)
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+
+        assert _messages(pilot) == [_NOT_SAVED.format("Food.md")]
+        assert pilot.app.screen.query_one("#category-name").value == "Fish"
+        assert "Fish" not in [n.data.category_name for n in _find_all(tree.root, "category")]

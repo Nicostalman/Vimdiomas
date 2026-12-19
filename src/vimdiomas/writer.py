@@ -152,12 +152,22 @@ def write(deck: Deck, *, kind: LanguageKind) -> str:
     return "\n".join(lines) + "\n"
 
 
-def save(deck: Deck, path: Path, *, kind: LanguageKind) -> None:
-    text = write(deck, kind=kind)
+def write_beside(text: str, path: Path) -> Path:
+    """Write `text` to a temporary file in `path`'s directory, whole and
+    closed, for `os.replace` to put at `path`. Leaves nothing if it fails."""
     fd, tmp_path = tempfile.mkstemp(dir=path.parent, prefix=f".{path.name}.", suffix=".tmp")
     try:
         with os.fdopen(fd, "w", encoding="utf-8") as f:
             f.write(text)
+    except BaseException:
+        os.unlink(tmp_path)
+        raise
+    return Path(tmp_path)
+
+
+def save(deck: Deck, path: Path, *, kind: LanguageKind) -> None:
+    tmp_path = write_beside(write(deck, kind=kind), path)
+    try:
         os.replace(tmp_path, path)
     except BaseException:
         os.unlink(tmp_path)
