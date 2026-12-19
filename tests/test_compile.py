@@ -1,4 +1,5 @@
 import dataclasses
+import random
 import re
 import shutil
 import subprocess
@@ -468,6 +469,53 @@ def test_a_subtitle_prints_a_bullet_and_stays_with_what_follows(tmp_path):
 
 
 @pytest.mark.integration
+@pytest.mark.parametrize(
+    "kind, gloss, title",
+    [
+        (CHARACTER_PHONETIC, "x", ""),
+        (CHARACTER_PHONETIC, "palabra " * 10, ""),
+        (CHARACTER_PHONETIC, "x", " largo" * 20),
+        (ALPHABETICAL, "x", " gyp"),
+    ],
+    ids=["one-line", "wrapped-rows", "wrapped-titles", "alphabetical"],
+)
+def test_a_split_vocabulary_category_keeps_three_rows_and_then_two(tmp_path, kind, gloss, title):
+    """Categories of one to nine rows, in no regular order, over many pages, so
+    that a page ends at any point of one: each is whole, or split with at
+    least three rows under its title and two on the next page. Some are still
+    split at each of those limits, and no page is blank."""
+    pypdf = pytest.importorskip("pypdf")
+    word = "字\tzi4" if kind.has_reading else "Wort"
+    counts = [random.Random(index).randint(1, 9) for index in range(150)]
+    blocks = [
+        f"## C{index:03d}{title}\n\n"
+        + "".join(f"{word}\tR{index:03d} {gloss}\n" for _ in range(count))
+        for index, count in enumerate(counts)
+    ]
+    source = tmp_path / "F.md"
+    source.write_text("# F\n\n" + "\n".join(blocks), encoding="utf-8")
+    pdf = tmp_path / "F.pdf"
+
+    compile_file(source, pdf, kind=kind)
+
+    under_title = {}
+    for page in pypdf.PdfReader(str(pdf)).pages:
+        text = page.extract_text()
+        rows = re.findall(r"R(\d{3})", text)
+        assert rows
+        for index in re.findall(r"C(\d{3})", text):
+            under_title[int(index)] = rows.count(index)
+    assert sorted(under_title) == list(range(150))
+    splits = [
+        (rows, counts[index] - rows)
+        for index, rows in under_title.items()
+        if rows < counts[index]
+    ]
+    assert min(first for first, _ in splits) == 3
+    assert min(second for _, second in splits) == 2
+
+
+@pytest.mark.integration
 def test_compile_all_mixed_file_with_section_rule_produces_pdf(tmp_path):
     tree_root = tmp_path / "tree-Chinese"
     tree_root.mkdir(parents=True)
@@ -888,16 +936,38 @@ def test_ordinary_output_is_unchanged():
         categories=[Category(name="Meat", entries=[Entry("牛肉", "niu2rou4", "beef")])],
     )
     assert render_markdown(deck, kind=CHARACTER_PHONETIC) == (
-        "---\ntitle: Food\n---\n\n## Meat\n\n```{=latex}\n"
+        "---\ntitle: Food\n---\n\n```{=latex}\n"
         "\\setlength{\\WordColumn}{0pt}%\n"
         "\\setlength{\\ReadingColumn}{0pt}%\n"
         "\\FitColumn{\\WordColumn}{{\\Large 牛肉}}%\n"
         "\\FitColumn{\\ReadingColumn}{niúròu}%\n"
         "\\setlength{\\GlossColumn}"
         "{\\dimexpr\\linewidth-2\\tabcolsep-\\WordColumn-\\ReadingColumn-4em\\relax}%\n"
+        + _THREE_COLUMNS.replace(r"\begin{longtable}", r"\KeepTitleWithRows{Meat}")
+        + "{%\n{\\Large 牛肉} & niúròu & beef \\\\\n}{%\n}\n```\n\n## Meat\n\n```{=latex}\n"
         + _THREE_COLUMNS
         + "\n{\\Large 牛肉} & niúròu & beef \\\\\n\\end{longtable}\n```\n"
     )
+
+
+@pytest.mark.parametrize(
+    "count, measured, last_but_one_is_tied",
+    [(1, 1, False), (2, 2, False), (3, 3, True), (4, 4, True), (5, 3, True), (8, 3, True)],
+)
+def test_the_rows_that_stay_together_in_a_category(count, measured, last_but_one_is_tied):
+    """What is measured with the title is three rows, or the whole of a table
+    too short to leave two for the next page; and the last two rows are tied
+    (`\\\\*`). In a table of two they are not: longtable would then want both
+    to fit before its start, by a stricter count than the title's, and could
+    break right after the title."""
+    entries = [Entry("字", "zi4", f"R{index}") for index in range(count)]
+    deck = Deck(title="X", categories=[Category(name="C", entries=entries)])
+
+    before, table = render_markdown(deck, kind=CHARACTER_PHONETIC).split("## C")
+
+    assert re.findall(r"& (R\d) ", before) == [f"R{index}" for index in range(measured)]
+    tied = re.findall(r"& (R\d) \\\\\*", table)
+    assert tied == ([f"R{count - 2}"] if last_but_one_is_tied else [])
 
 
 def _pdf_text(pdf_path):

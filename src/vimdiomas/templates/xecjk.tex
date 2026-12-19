@@ -156,6 +156,39 @@ $endif$
 % More breathing room between rows in the vocabulary lists.
 \renewcommand{\arraystretch}{1.6}
 
+% \KeepTitleWithRows{title}{column spec}{first row}{the other rows to keep},
+% right before a vocabulary category's heading: a new page, unless the heading
+% and those rows fit in what is left of this one. It has to be decided here
+% because longtable allows a break between a heading and its first row.
+% What they need is measured as the page will set it:
+% - \section's own layout, 3.5ex above and 2.3ex below. The space already left
+%   by what is above (\lastskip) counts towards the first, and \prevdepth gives
+%   the title's first line its real distance to it.
+% - longtable's \LTpre, and the rows in a tabular of the same columns, so a
+%   translation over several lines counts in full.
+% - TeX lets the depth of a page's last line hang below it, up to \maxdepth;
+%   longtable doesn't for a table's first row, hence the separate argument.
+% On an empty page \pagegoal is \maxdimen, so it never leaves one blank.
+\newsavebox{\MeasureBox}
+\newlength{\NeededHeight}
+\newlength{\DepthAbove}
+\newcommand{\KeepTitleWithRows}[4]{%
+  \par
+  \setlength{\NeededHeight}{\dimexpr 3.5ex-\lastskip\relax}%
+  \ifdim\NeededHeight<0pt\setlength{\NeededHeight}{0pt}\fi
+  \addtolength{\NeededHeight}{\dimexpr 2.3ex+\LTpre\relax}%
+  \setlength{\DepthAbove}{\prevdepth}%
+  \setbox\MeasureBox\vbox{\hsize\linewidth\prevdepth\DepthAbove
+    \Large\bfseries\noindent #1\par}%
+  \addtolength{\NeededHeight}{\dimexpr\ht\MeasureBox+\dp\MeasureBox\relax}%
+  \sbox{\MeasureBox}{\begin{tabular}[b]{#2}#3#4\end{tabular}}%
+  \addtolength{\NeededHeight}{\dimexpr\ht\MeasureBox+\dp\MeasureBox\relax}%
+  \if\relax\detokenize{#4}\relax\else
+    \addtolength{\NeededHeight}{%
+      -\ifdim\dp\MeasureBox<\maxdepth\dp\MeasureBox\else\maxdepth\fi}%
+  \fi
+  \ifdim\NeededHeight>\dimexpr\pagegoal-\pagetotal\relax\newpage\fi}
+
 \providecommand{\tightlist}{%
   \setlength{\itemsep}{0pt}\setlength{\parskip}{0pt}}
 

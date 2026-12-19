@@ -56,6 +56,12 @@ WIDE_CHAR_EM = 1.0  # East Asian wide and fullwidth characters
 NARROW_CHAR_EM = 0.5  # everything else, a little generous
 LONG_ROW_INDENT = "1.5em"
 
+# A vocabulary category may only be split across two pages with its title and
+# this many of its rows on the first one, and this many on the second. One too
+# short for both is never split: it starts on the next page if it doesn't fit.
+MIN_ROWS_UNDER_TITLE = 3
+MIN_ROWS_ON_NEXT_PAGE = 2
+
 _LATEX_ESCAPES = {
     "\\": r"\textbackslash{}",
     "&": r"\&",
@@ -234,8 +240,16 @@ def _exception_rows(widths: list[list[float]]) -> set[int]:
     return exceptions
 
 
+def _render_heading(name: str) -> list[str]:
+    return [f"## {_escape_markdown(name)}", ""]
+
+
 def _render_table(
-    entries: list[Entry], kind: LanguageKind, unsupported: list[str] | None = None
+    entries: list[Entry],
+    kind: LanguageKind,
+    unsupported: list[str] | None = None,
+    *,
+    title: str | None = None,
 ) -> list[str]:
     """Render entries as a raw-LaTeX list: left-aligned, tight to content, no
     visible header or rules. The table is passed through pandoc untouched via
@@ -248,7 +262,14 @@ def _render_table(
     the block measures with `\\FitColumn` before the table starts. A row
     whose word or reading is too wide for them
     (`_exception_rows`) is one cell across every column instead, wrapping
-    with a hanging indent."""
+    with a hanging indent.
+
+    Given a `title`, the category's heading comes with it: between the
+    measuring and the table, after a `\\KeepTitleWithRows` that starts a new
+    page unless the heading and the rows that must stay with it fit on this
+    one: the first `MIN_ROWS_UNDER_TITLE`, or all of them in a table too short
+    to split. The page never breaks (`\\\\*`) where fewer than
+    `MIN_ROWS_ON_NEXT_PAGE` rows would go to the next one."""
     columns = 3 if kind.has_reading else 2
     fixed_lengths = [r"\WordColumn", r"\ReadingColumn"][: columns - 1]
     column_spec = r"@{\hspace{2em}}".join(
@@ -291,8 +312,8 @@ def _render_table(
         rf"\setlength{{\GlossColumn}}{{\dimexpr\linewidth-2\tabcolsep"
         rf"{''.join('-' + length for length in fixed_lengths)}-{gap}em\relax}}%"
     )
-    lines.append(rf"\begin{{longtable}}{{{column_spec}}}")
 
+    table_rows = []
     for index, (cells, texts) in enumerate(rows):
         if index in exceptions:
             # `\tabcolsep` on both sides of the cell, as an ordinary row's
@@ -302,12 +323,24 @@ def _render_table(
             body = r"\hspace{2em}".join(
                 cell for cell, text in zip(cells, texts) if text != ""
             )
-            lines.append(
+            table_rows.append(
                 rf"\multicolumn{{{columns}}}{{p{{\dimexpr\linewidth-2\tabcolsep\relax}}}}"
                 rf"{{\raggedright\hangindent={LONG_ROW_INDENT}\hangafter=1 {body}}} \\"
             )
         else:
-            lines.append(" & ".join(cells) + " \\\\")
+            table_rows.append(" & ".join(cells) + " \\\\")
+
+    for index in range(max(1, len(table_rows) - MIN_ROWS_ON_NEXT_PAGE), len(table_rows) - 1):
+        table_rows[index] += "*"
+
+    if title is not None:
+        can_split = len(table_rows) >= MIN_ROWS_UNDER_TITLE + MIN_ROWS_ON_NEXT_PAGE
+        kept = table_rows[:MIN_ROWS_UNDER_TITLE] if can_split else table_rows
+        lines.append(rf"\KeepTitleWithRows{{{_escape(title)}}}{{{column_spec}}}{{%")
+        lines.extend([kept[0], "}{%", *kept[1:]])
+        lines.extend(["}", "```", "", *_render_heading(title), "```{=latex}"])
+    lines.append(rf"\begin{{longtable}}{{{column_spec}}}")
+    lines.extend(table_rows)
     lines.append(r"\end{longtable}")
     lines.append("```")
     return lines
@@ -402,18 +435,19 @@ def render_markdown(
     grammar = [category for category in deck.categories if category.grammar]
 
     for category in vocabulary:
-        lines.append(f"## {_escape_markdown(category.name)}")
-        lines.append("")
         if category.entries:
-            lines.extend(_render_table(category.entries, kind, unsupported))
+            lines.extend(
+                _render_table(category.entries, kind, unsupported, title=category.name)
+            )
             lines.append("")
+        else:
+            lines.extend(_render_heading(category.name))
 
     if grammar and (vocabulary or deck.uncategorized):
         lines.extend(["```{=latex}", SECTION_RULE, "```", ""])
 
     for category in grammar:
-        lines.append(f"## {_escape_markdown(category.name)}")
-        lines.append("")
+        lines.extend(_render_heading(category.name))
         lines.extend(_render_grammar_items(category.entries, kind, unsupported))
 
     return "\n".join(lines)
