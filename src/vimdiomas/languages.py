@@ -24,7 +24,8 @@ class LanguageKind:
     `reading_label` is `None` when the kind has no reading. When `guess_reading`
     is set, the reading field is filled in as the user types, until it is edited
     by hand. `guess_grammar` does the same in a grammar category, where the reading
-    keeps the word's plain text.
+    keeps the word's plain text. `preload` loads what the guessing needs; the app
+    runs it in the background once it is open.
     """
 
     name: str
@@ -33,6 +34,7 @@ class LanguageKind:
     guess_reading: Callable[[str], str] | None
     guess_grammar: Callable[[str], str] | None
     cjk_font: str | None
+    preload: Callable[[], None] | None = None
 
     @property
     def has_reading(self) -> bool:
@@ -46,6 +48,7 @@ CHARACTER_PHONETIC = LanguageKind(
     guess_reading=pinyin.guess,
     guess_grammar=pinyin.guess_grammar,
     cjk_font=CJK_FONT_NAME,
+    preload=pinyin.load_dictionaries,
 )
 
 # No CJK face, and so no xeCJK in the PDF: an alphabetical kind is set in the

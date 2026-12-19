@@ -1,6 +1,10 @@
+from dataclasses import replace
+from threading import Event
+
 import pytest
 
 from vimdiomas.config import Config, LanguageConfig
+from vimdiomas.languages import get_language
 from vimdiomas.tui.app import VimdiomasApp
 from vimdiomas.tui.screens.landing import LandingMenuScreen, SettingsScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
@@ -123,3 +127,17 @@ async def test_an_unregistered_language_is_listed_and_opens_the_placeholder(tmp_
         assert await _legend_texts(pilot, 1) == ["Not available yet."]
         await _select(pilot, 0)
         assert isinstance(pilot.app.screen, PlaceholderScreen)
+
+
+async def test_what_a_language_needs_is_loaded_once_the_menu_shows(config, monkeypatch):
+    loaded = Event()
+    chinese = get_language("Chinese")
+    fake = replace(chinese, kind=replace(chinese.kind, preload=loaded.set))
+    monkeypatch.setattr(
+        "vimdiomas.tui.app.get_language",
+        lambda name: fake if name == "Chinese" else get_language(name),
+    )
+    async with VimdiomasApp(config).run_test() as pilot:
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, LandingMenuScreen)
+        assert loaded.wait(timeout=5)
