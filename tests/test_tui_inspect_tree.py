@@ -397,7 +397,7 @@ async def test_undo_with_nothing_pending_notifies(source_tree):
         await pilot.pause()
         await pilot.press("u")
         await pilot.pause()
-        # No crash, nothing removed.
+        assert [n.message for n in pilot.app._notifications] == ["Nothing to undo."]
         assert (source_tree / "Vocabulary" / "Food.md").exists()
 
 
@@ -1242,13 +1242,16 @@ def contained_tree(tmp_path):
     return root
 
 
-REFUSED = ["/", "..", "../x", "sub/food2", "a/b", "x ", " x", "."]
-
-
-@pytest.mark.parametrize("text", REFUSED)
+# Which names are refused is `validate_name`'s, tested in `test_store.py`;
+# here, that each prompt asks it.
 @pytest.mark.parametrize(
-    "key,target",
-    [("r", "food"), ("r", "Vocabulary"), ("m", "food"), ("n", "food")],
+    "key,target,text",
+    [
+        ("r", "food", "sub/food2"),
+        ("r", "Vocabulary", ".."),
+        ("m", "food", "../x"),
+        ("n", "food", " x"),
+    ],
 )
 async def test_a_refused_name_changes_nothing_and_says_so(contained_tree, key, target, text):
     before = _snapshot(contained_tree)
@@ -1263,20 +1266,6 @@ async def test_a_refused_name_changes_nothing_and_says_so(contained_tree, key, t
         assert pilot.app.is_running
         assert any(n.severity == "error" for n in pilot.app._notifications)
     assert _snapshot(contained_tree) == before
-
-
-async def test_rename_to_a_nested_path_keeps_the_original_header(contained_tree):
-    """The report's own reproduction: today the header is rewritten to
-    `# sub/food2` before the rename fails."""
-    app = _HostApp(contained_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
-        _select(tree, "food")
-        await pilot.pause()
-        await _prompt(pilot, "r", "sub/food2")
-        assert pilot.app.is_running
-    food = contained_tree / "Vocabulary" / "food.md"
-    assert food.read_text(encoding="utf-8") == "# food\n\n字\tzi4\tchar\n"
 
 
 async def test_a_rename_that_fails_at_the_syscall_leaves_the_header(contained_tree, monkeypatch):

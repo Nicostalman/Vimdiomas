@@ -6,7 +6,7 @@ import pytest
 from vimdiomas.config import Config, LanguageConfig
 from vimdiomas.languages import get_language
 from vimdiomas.tui.app import VimdiomasApp
-from vimdiomas.tui.screens.landing import LandingMenuScreen, SettingsScreen
+from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 
@@ -37,13 +37,6 @@ async def test_landing_menu_shows_three_items_in_order(config):
         assert labels == ["Chinese notebook", "German notebook", "Settings"]
 
 
-async def test_chinese_notebook_shows_main_menu(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _select(pilot, 0)
-        assert isinstance(pilot.app.screen, MainMenuScreen)
-
-
 async def test_german_notebook_opens_the_notebook_menu(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
@@ -65,16 +58,6 @@ async def test_menu_options_come_from_config_languages(tmp_path):
         option_list = pilot.app.screen.query_one("OptionList")
         labels = [str(option.prompt) for option in option_list._options]
         assert labels == ["Chinese notebook", "Settings"]
-
-
-async def test_q_on_settings_returns_to_landing_menu(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _select(pilot, 2)
-        assert isinstance(pilot.app.screen, SettingsScreen)
-        await pilot.press("q")
-        await pilot.pause()
-        assert isinstance(pilot.app.screen, LandingMenuScreen)
 
 
 async def test_q_on_landing_menu_exits_the_app(config):

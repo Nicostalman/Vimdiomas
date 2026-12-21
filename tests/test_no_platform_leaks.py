@@ -6,8 +6,6 @@ docstrings are checked."""
 import ast
 from pathlib import Path
 
-import pytest
-
 import vimdiomas
 
 PACKAGE = Path(vimdiomas.__file__).parent
@@ -70,12 +68,10 @@ def test_the_sweep_covers_the_package():
     assert PACKAGE / "platform" / "macos.py" not in modules
 
 
-@pytest.mark.parametrize(
-    "path", _modules_outside_the_platform_layer(), ids=lambda p: str(p.relative_to(PACKAGE))
-)
-def test_no_os_specific_strings_outside_the_platform_layer(path):
+def test_no_os_specific_strings_outside_the_platform_layer():
     leaks = [
-        f"line {line}: {needle!r} in {value!r}"
+        f"{path.relative_to(PACKAGE)}, line {line}: {needle!r} in {value!r}"
+        for path in _modules_outside_the_platform_layer()
         for line, value in _code_strings(path)
         for needle in FORBIDDEN
         if needle in value

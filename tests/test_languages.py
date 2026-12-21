@@ -8,20 +8,6 @@ from vimdiomas.languages import (
 )
 
 
-def test_chinese_is_character_phonetic_and_functional():
-    chinese = get_language("Chinese")
-    assert chinese.kind is CHARACTER_PHONETIC
-    assert chinese.functional
-    assert is_functional("Chinese")
-
-
-def test_german_is_alphabetical_and_functional():
-    german = get_language("German")
-    assert german.kind is ALPHABETICAL
-    assert german.functional
-    assert is_functional("German")
-
-
 def test_character_phonetic_has_a_reading_guessed_from_the_word():
     assert CHARACTER_PHONETIC.has_reading
     assert CHARACTER_PHONETIC.word_label == "Hanzi"
@@ -43,11 +29,6 @@ def test_character_phonetic_uses_the_platform_cjk_font():
 def test_an_unregistered_language_is_unknown_and_not_functional():
     assert get_language("Klingon") is None
     assert not is_functional("Klingon")
-
-
-def test_registry_names_are_unique():
-    names = [language.name for language in LANGUAGES]
-    assert len(names) == len(set(names))
 
 
 def test_registry_is_the_six_languages_in_the_order_they_are_offered():

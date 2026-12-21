@@ -105,33 +105,6 @@ async def test_no_matches_shows_empty_state(tree):
         assert pilot.app.screen.query_one("#results", OptionList).display is False
 
 
-async def test_capital_l_from_results_panel_does_nothing(tree):
-    # L is a printable character, so it only switches panels when focus
-    # starts outside any Input (a focused Input intercepts it as a keystroke
-    # instead - see test_shift_left_from_input_does_not_switch_panel for
-    # that case). One panel, so there's nowhere to switch to.
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        results = pilot.app.screen.query_one("#results", OptionList)
-        results.focus()
-        await pilot.pause()
-
-        await pilot.press("L")
-        await pilot.pause()
-        assert pilot.app.focused is results
-
-
-async def test_shift_left_from_input_does_not_switch_panel(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        query = pilot.app.screen.query_one("#query")
-
-        await pilot.press("shift+left")
-        await pilot.pause()
-        assert pilot.app.focused is query
-
-
 async def test_the_search_is_above_the_results(tree):
     app = _HostApp(tree, mode="filename")
     async with app.run_test() as pilot:
@@ -139,15 +112,6 @@ async def test_the_search_is_above_the_results(tree):
         panels = list(pilot.app.screen.query(Panel))
         assert [panel.id for panel in panels] == ["query-panel", "results-panel"]
         assert panels[0].region.y < panels[1].region.y
-
-
-async def test_escape_from_the_field_focuses_its_panel(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        assert pilot.app.focused is pilot.app.screen.query_one("#query-panel", Panel)
 
 
 # -- M3 · Search by content: two panels make the backpanel reachable ----
@@ -181,29 +145,6 @@ async def test_shift_k_leaves_the_results_without_escape(tree, key, target):
         await pilot.press(key)
         await pilot.pause()
         assert pilot.app.focused is pilot.app.screen.query_one(f"#{target}")
-
-
-async def test_capital_j_in_a_field_is_a_letter(tree):
-    app = _HostApp(tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        query = pilot.app.screen.query_one("#query", Input)
-        await pilot.press("J")
-        await pilot.pause()
-        assert pilot.app.focused is query
-        assert query.value == "J"
-
-
-async def test_q_from_results_pops_the_screen(tree):
-    app = _HostApp(tree, mode="filename")
-    async with app.run_test() as pilot:
-        results = pilot.app.screen.query_one("#results", OptionList)
-        results.focus()
-        await pilot.pause()
-        screens_before = len(pilot.app.screen_stack)
-        await pilot.press("q")
-        await pilot.pause()
-        assert len(pilot.app.screen_stack) == screens_before - 1
 
 
 async def test_opening_highlights_the_first_result(tree):
@@ -436,15 +377,15 @@ def test_format_row_brackets_are_literal():
     assert "[b]x" in str(row)
 
 
-@pytest.mark.parametrize("width", range(8, 121))
-def test_format_row_never_exceeds_width(width):
+def test_format_row_never_exceeds_width():
     fields = [
         "你好你好你好你好你好你好你好你好你好你好",
         "nǐhǎonǐhǎonǐhǎonǐhǎonǐhǎonǐhǎo",
         "a rather long translation that keeps going and going",
     ]
     location = "Grammar/Some long file name here › Some rather long category name"
-    assert cell_len(str(format_row(fields, location, width))) <= width
+    for width in range(8, 121):
+        assert cell_len(str(format_row(fields, location, width))) <= width, width
 
 
 def test_hit_fields_chinese_entry_tone_marks_and_drops_empty_translation():

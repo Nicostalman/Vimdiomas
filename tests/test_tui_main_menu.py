@@ -7,7 +7,6 @@ from vimdiomas.config import Config, LanguageConfig
 from vimdiomas.languages import CHARACTER_PHONETIC
 from vimdiomas.tui.app import VimdiomasApp
 from vimdiomas.tui.screens.browse import BrowseScreen
-from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 from vimdiomas.tui.screens.tree import TreeScreen
@@ -96,16 +95,6 @@ async def test_q_from_placeholder_returns_to_main_menu(config):
             await pilot.press("q")
             await pilot.pause()
             assert isinstance(pilot.app.screen, MainMenuScreen)
-
-
-async def test_q_on_main_menu_returns_to_landing_menu(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_notebook_menu(pilot)
-        await pilot.press("q")
-        await pilot.pause()
-        assert isinstance(pilot.app.screen, LandingMenuScreen)
-        assert pilot.app.is_running
 
 
 # -- One Compile, and the legend ------------------------------

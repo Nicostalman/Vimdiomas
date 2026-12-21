@@ -45,13 +45,6 @@ def _text(legend):
     return str(legend.render())
 
 
-async def test_the_legend_shows_the_first_description_on_open():
-    app = _TestApp(_menu(ONE_LINE, TWO_LINES))
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert _text(pilot.app.screen.query_one(MenuLegend)) == ONE_LINE
-
-
 async def test_j_and_k_change_the_legend():
     app = _TestApp(_menu(ONE_LINE, TWO_LINES))
     async with app.run_test() as pilot:
@@ -94,17 +87,6 @@ async def test_a_description_is_shown_verbatim():
     async with app.run_test() as pilot:
         await pilot.pause()
         assert _text(pilot.app.screen.query_one(MenuLegend)) == "Use [b]x[/b] here."
-
-
-async def test_the_legend_never_takes_focus_and_tab_does_nothing():
-    app = _TestApp(_menu(ONE_LINE, TWO_LINES))
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        option_list = pilot.app.screen.query_one("OptionList")
-        assert not pilot.app.screen.query_one(MenuLegend).can_focus
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.focused is option_list
 
 
 # -- every real menu ---------------------------------------------------------

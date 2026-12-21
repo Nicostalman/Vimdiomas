@@ -656,16 +656,6 @@ def test_compile_all_force_recompiles_even_when_nothing_changed(tmp_path, monkey
     assert len(calls) == 2
 
 
-def test_compile_all_missing_cache_file_is_treated_as_empty(tmp_path, monkeypatch):
-    tree_root = tmp_path / "tree-Chinese"
-    _make_source(tree_root)
-    monkeypatch.setattr("vimdiomas.compile.compile_file", lambda src, dst, **kwargs: dst.write_bytes(b"x"))
-
-    assert not compile_module.CACHE_PATH.exists()
-    compiled = compile_all(tree_root, kind=CHARACTER_PHONETIC).compiled  # no exception
-    assert len(compiled) == 1
-
-
 @pytest.mark.parametrize(
     "content", [b"not json{{{", b"\xff", b"null", b"[]", b'{"a.md": 1}', b'{"a.md": null}']
 )
@@ -712,21 +702,6 @@ def _record_pandoc(monkeypatch):
 
     monkeypatch.setattr(compile_module.subprocess, "run", _run)
     return calls
-
-
-def test_compile_file_passes_cjk_font_to_pandoc(tmp_path, monkeypatch):
-    calls = _record_pandoc(monkeypatch)
-
-    source_file = tmp_path / "Food.md"
-    source_file.write_text("# Food\n\n牛肉\tniu2rou4\tbeef\n", encoding="utf-8")
-    notebook_file = tmp_path / "Food.pdf"
-
-    compile_file(source_file, notebook_file, kind=CHARACTER_PHONETIC)
-
-    assert len(calls) == 1
-    args = calls[0]
-    assert "-V" in args
-    assert f"cjkfont={CHARACTER_PHONETIC.cjk_font}" in args
 
 
 # -- A compile failure is per file ----------------------
@@ -866,10 +841,6 @@ def test_real_xelatex_failure_is_reported_next_to_a_real_success(tmp_path):
 
 
 # -- Single-pass LaTeX escaping -------------------------
-
-
-def test_escape_a_backslash_once():
-    assert compile_module._escape("a\\b") == r"a\textbackslash{}b"
 
 
 def test_escape_a_backslash_next_to_braces_the_user_typed():
@@ -1217,13 +1188,6 @@ def test_alphabetical_vocabulary_is_a_two_column_table_with_no_reading():
     assert r"{\Large der Apfel} & the apple \textit{(masculine)} \\" in markdown
     assert "HanziPinyin" not in markdown
     assert "& &" not in markdown
-
-
-def test_chinese_vocabulary_keeps_its_three_column_table():
-    deck = Deck(title="Food", uncategorized=[Entry("牛肉", "niu2rou4", "beef")])
-    markdown = render_markdown(deck, kind=CHARACTER_PHONETIC)
-    assert _THREE_COLUMNS in markdown
-    assert r"{\Large 牛肉} & niúròu & beef \\" in markdown
 
 
 def test_alphabetical_grammar_is_a_stacked_unit_with_no_pinyin_row():

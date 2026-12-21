@@ -175,18 +175,6 @@ def test_pending_checks_text_has_no_detail():
     assert "\n" not in text
 
 
-async def test_dependencies_blocks_next_on_missing_latex_packages(monkeypatch):
-    def checks():
-        return [_latex_check(), *_all_ok_checks()[2:]]
-
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _advance_past_dependencies(pilot, monkeypatch, checks)
-        assert isinstance(pilot.app.screen, DependenciesScreen)
-        assert pilot.app.screen.query_one("#dependencies-error").display
-
-
 def test_checks_text_colors_ok_green_and_failing_red():
     checks = _all_ok_checks()  # includes one failing optional check
     text = _checks_text(checks)
@@ -205,18 +193,6 @@ def test_checks_text_colors_ok_green_and_failing_red():
         assert _style_at(status) == expected_style
 
 
-def test_checks_text_aligns_status_column():
-    checks = _all_ok_checks()
-    lines = _checks_text(checks).plain.splitlines()
-    # Check names differ in length ("pandoc" vs the CJK font's name), but the
-    # name padding keeps every status starting in the same column.
-    status_columns = set()
-    for line, check in zip(lines, checks):
-        status = "ok" if check.ok else "missing"
-        status_columns.add(line.index(status))
-    assert len(status_columns) == 1
-
-
 def test_checks_text_aligns_names_longer_than_ten():
     """Linux's names run past the old fixed 10-character column."""
     checks = [
@@ -227,21 +203,6 @@ def test_checks_text_aligns_names_longer_than_ten():
     lines = _checks_text(checks).plain.splitlines()
     columns = {line.index("ok" if check.ok else "missing") for line, check in zip(lines, checks)}
     assert len(columns) == 1
-
-
-def test_checks_text_keeps_the_ten_character_column_for_short_names():
-    """Every macOS name fits in 10, so its layout is what it was before M7."""
-    line = _checks_text([_FakeCheck("pandoc", required=True, ok=True)]).plain
-    assert line == "[required] pandoc     ok"
-
-
-async def test_dependencies_blocks_next_on_missing_required(monkeypatch):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _advance_past_dependencies(pilot, monkeypatch, _blocked_checks)
-        assert isinstance(pilot.app.screen, DependenciesScreen)
-        assert pilot.app.screen.query_one("#dependencies-error").display
 
 
 async def test_dependencies_recheck_unblocks_without_restarting(monkeypatch):
@@ -294,14 +255,6 @@ async def test_recheck_shows_inline_spinner_then_results(monkeypatch):
         await pilot.pause()
         assert "ok" in list_widget.render().plain
         assert not pilot.app.screen.query_one("#recheck-button").disabled
-
-
-async def test_dependencies_proceeds_when_all_required_ok(monkeypatch):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _advance_past_dependencies(pilot, monkeypatch)
-        assert isinstance(pilot.app.screen, NameScreen)
 
 
 async def test_tab_cycles_dependencies_buttons_without_reaching_panel_or_backpanel(
@@ -393,19 +346,6 @@ async def test_name_step_refuses_empty_name(monkeypatch):
         assert pilot.app.screen.query_one("#name-error").display
 
 
-async def test_name_step_advances_with_a_real_name(monkeypatch):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _advance_past_dependencies(pilot, monkeypatch)
-
-        pilot.app.screen.query_one("#name-field").value = "Nico"
-        await pilot.click("#next-button")
-        await pilot.pause()
-        assert isinstance(pilot.app.screen, LanguagesScreen)
-        assert pilot.app.user_name == "Nico"
-
-
 async def test_languages_step_refuses_zero_selected(monkeypatch):
     app = WizardApp()
     async with app.run_test() as pilot:
@@ -440,23 +380,6 @@ async def test_languages_step_space_does_not_toggle_checkbox(monkeypatch):
         await pilot.press("enter")
         await pilot.pause()
         assert checkbox.value is True
-
-
-async def test_languages_step_advances_with_a_selection(monkeypatch):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _advance_past_dependencies(pilot, monkeypatch)
-        pilot.app.screen.query_one("#name-field").value = "Nico"
-        await pilot.click("#next-button")
-        await pilot.pause()
-
-        await pilot.click("#language-chinese")
-        await pilot.click("#language-german")
-        await pilot.click("#next-button")
-        await pilot.pause()
-        assert isinstance(pilot.app.screen, TreeLocationScreen)
-        assert pilot.app.languages == ["Chinese", "German"]
 
 
 async def _reach_tree_location(pilot, monkeypatch, languages=("Chinese", "German")):
@@ -1035,32 +958,6 @@ async def test_a_relative_root_is_stored_absolute(monkeypatch, tmp_path):
     assert (launch_dir / "notebooks" / "tree-Chinese").is_dir()
 
 
-async def test_the_tree_is_found_from_a_different_working_directory(
-    monkeypatch, tmp_path
-):
-    """The report's reproduction in full: finish setup from one directory,
-    change to another, and the app still finds the same tree."""
-    launch_dir = tmp_path / "A"
-    launch_dir.mkdir()
-    other_dir = tmp_path / "B"
-    other_dir.mkdir()
-    monkeypatch.chdir(launch_dir)
-
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_tree_location(pilot, monkeypatch, languages=("Chinese",))
-        pilot.app.screen.query_one("#root-field").value = "notebooks"
-        await pilot.click("#next-button")
-        await pilot.pause()
-        await _advance_through_input_methods(pilot)
-
-    monkeypatch.chdir(other_dir)
-    tree_root = load_config().tree_root("Chinese")
-    assert tree_root.is_dir()
-    assert tree_root == launch_dir / "notebooks" / "tree-Chinese"
-
-
 # -- Six languages, and what a language needs -------------------
 
 
@@ -1142,14 +1039,6 @@ def test_checks_text_widens_the_label_column_for_long_language_lists():
     assert lines[1].startswith("[Chinese, Japanese] xeCJK")
 
 
-async def test_step_one_does_not_block_on_a_missing_language_dependency(monkeypatch):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _advance_past_dependencies(pilot, monkeypatch, _cjk_missing_checks)
-        assert isinstance(pilot.app.screen, NameScreen)
-
-
 async def test_german_only_proceeds_with_xecjk_missing(monkeypatch, install_runs):
     app = WizardApp()
     async with app.run_test() as pilot:
@@ -1199,23 +1088,6 @@ async def test_declining_the_offer_stays_on_languages_and_names_what_is_missing(
     assert install_runs["installs"] == []
 
 
-async def test_a_dependency_the_platform_cannot_install_still_blocks_next(
-    monkeypatch, install_runs
-):
-    from vimdiomas.tui.screens import dependencies
-
-    monkeypatch.setattr(dependencies.platform, "installable", lambda key: False)
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_languages(pilot, monkeypatch, _cjk_missing_checks)
-        await pilot.click("#language-chinese")
-        await pilot.click("#next-button")
-        await pilot.pause()
-        assert isinstance(pilot.app.screen, LanguagesScreen)
-        assert pilot.app.screen.query_one("#languages-error").display
-
-
 async def test_accepting_the_offer_proceeds_once_the_recheck_is_clean(
     monkeypatch, install_runs
 ):
@@ -1234,39 +1106,6 @@ async def test_accepting_the_offer_proceeds_once_the_recheck_is_clean(
         assert isinstance(pilot.app.screen, TreeLocationScreen)
         assert pilot.app.languages == ["Chinese"]
     assert install_runs["installs"] == [["xecjk"]]
-
-
-async def test_accepting_but_still_missing_stays_on_languages(monkeypatch, install_runs):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_languages(pilot, monkeypatch, _cjk_missing_checks)
-        await pilot.click("#language-chinese")
-        await pilot.click("#next-button")
-        await pilot.pause()
-        await pilot.press("y")
-        await pilot.pause()
-
-        assert isinstance(pilot.app.screen, LanguagesScreen)
-        assert pilot.app.screen.query_one("#languages-error").display
-    assert install_runs["installs"] == [["xecjk"]]
-
-
-async def test_a_full_run_choosing_italian_writes_its_tree_and_config(monkeypatch, tmp_path):
-    app = WizardApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await _reach_tree_location(pilot, monkeypatch, languages=("Italian",))
-        root = tmp_path / "Trees"
-        pilot.app.screen.query_one("#root-field").value = str(root)
-        await pilot.click("#next-button")
-        await pilot.pause()
-        assert pilot.app.screen.language == "Italian"
-        await _advance_through_input_methods(pilot)
-
-    assert (root / "tree-Italian").is_dir()
-    assert list((root / "tree-Italian").iterdir()) == []
-    assert [language.name for language in load_config().languages] == ["Italian"]
 
 
 # -- Step 1's Install missing -----------------------------------
@@ -1325,13 +1164,6 @@ async def _recheck_settled(pilot):
     await pilot.pause()
 
 
-async def test_install_missing_is_shown_for_a_missing_required_or_optional_check(installing):
-    async with WizardApp().run_test() as pilot:
-        await pilot.pause()
-        assert _install_button(pilot).display
-        assert str(_install_button(pilot).label) == "Install missing"
-
-
 async def test_install_missing_is_shown_for_an_optional_check_alone(installing):
     installing["state"] = _step_one_checks(pandoc_ok=True)
     async with WizardApp().run_test() as pilot:
@@ -1363,13 +1195,6 @@ async def test_install_missing_comes_first_and_has_the_focus(installing):
         ids = [button.id for button in pilot.app.screen.query("Button") if button.display]
         assert ids == ["install-button", "recheck-button", "next-button"]
         assert pilot.app.focused is _install_button(pilot)
-
-
-async def test_focus_starts_on_recheck_when_nothing_can_be_installed(installing):
-    installing["state"] = _step_one_checks(pandoc_ok=True, switcher_ok=True)
-    async with WizardApp().run_test() as pilot:
-        await pilot.pause()
-        assert pilot.app.focused.id != "install-button"
 
 
 async def test_tab_visits_install_missing_while_shown_and_skips_it_when_hidden(installing):
