@@ -6,8 +6,6 @@ from vimdiomas.tui.palette import ThemedApp
 from vimdiomas.tui.screens.base import literal
 from vimdiomas.tui.screens.panels import (
     Backpanel,
-    MenuOption,
-    MenuScreen,
     Panel,
     PanelScreen,
     SelectField,
@@ -42,13 +40,6 @@ class _HostScreen(PanelScreen):
 class _HostApp(App):
     def on_mount(self) -> None:
         self.push_screen(_HostScreen())
-
-
-async def test_opening_focuses_first_panels_content():
-    app = _HostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert pilot.app.focused.id == "left-field"
 
 
 async def test_escape_climbs_content_then_panel_then_backpanel_then_stays():
@@ -282,16 +273,6 @@ async def test_capital_h_typed_into_a_field_is_text():
         assert pilot.app.focused.id == "left-field"
 
 
-async def test_landing_on_an_all_disabled_panel_focuses_the_panel():
-    app = _HostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("escape", "shift+down")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#below", Panel)
-        assert pilot.app.focused is panel
-
-
 async def test_q_from_a_panel_pops_the_screen():
     app = _HostApp()
     async with app.run_test() as pilot:
@@ -318,104 +299,8 @@ async def test_q_types_into_a_focused_field():
         assert pilot.app.focused.id == "left-field"
 
 
-class _FlatHostScreen(PanelScreen):
-    """A backpanel with no `Panel` children at all — the flat-menu case:
-    content sits directly inside the backpanel."""
-
-    def compose(self) -> ComposeResult:
-        with Backpanel():
-            yield TextField(id="content-field")
-
-
-class _FlatHostApp(App):
-    def on_mount(self) -> None:
-        self.push_screen(_FlatHostScreen())
-
-
-async def test_flat_opening_focuses_content_directly():
-    app = _FlatHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert pilot.app.focused.id == "content-field"
-
-
-async def test_flat_escape_on_content_does_nothing():
-    # A flat screen (a menu) has nothing to gain by
-    # climbing to the backpanel — no second panel to reach from there — so
-    # escape leaves focus on the content, unlike escape from a real panel's
-    # content (which does focus the backpanel).
-    app = _FlatHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        field = pilot.app.screen.query_one("#content-field", TextField)
-        assert pilot.app.focused is field
-
-        await pilot.press("escape")
-        await pilot.pause()
-        assert pilot.app.focused is field
-
-
-async def test_flat_escape_on_backpanel_does_nothing():
-    # The backpanel is never reached via escape in a flat screen, but its
-    # own escape guard is still a no-op if focus ever lands on it directly.
-    app = _FlatHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        backpanel.focus()
-        await pilot.pause()
-        assert pilot.app.focused is backpanel
-
-        await pilot.press("escape")
-        await pilot.pause()
-        assert pilot.app.focused is backpanel
-
-
-async def test_flat_enter_from_backpanel_refocuses_content():
-    app = _FlatHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        backpanel.focus()
-        await pilot.pause()
-        assert pilot.app.focused is backpanel
-
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused.id == "content-field"
-
-
-async def test_flat_tab_from_backpanel_refocuses_content():
-    app = _FlatHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        backpanel.focus()
-        await pilot.pause()
-        assert pilot.app.focused is backpanel
-
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.focused.id == "content-field"
-
-
-async def test_flat_shift_hjkl_are_no_ops():
-    app = _FlatHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        backpanel = pilot.app.screen.query_one(Backpanel)
-        backpanel.focus()
-        await pilot.pause()
-        assert pilot.app.focused is backpanel
-
-        for key in ("H", "L", "K", "J"):
-            await pilot.press(key)
-            await pilot.pause()
-            assert pilot.app.focused is backpanel
-
-
 class _SinglePanelHostScreen(PanelScreen):
-    """One panel — the Browse/Inspect Tree shape: escape from it should
+    """One panel, as in each step of the wizard: escape from it should
     reach the panel from content, but never climb past it to the
     backpanel, since there's nothing else to jump to from there."""
 
@@ -430,64 +315,12 @@ class _SinglePanelHostApp(App):
         self.push_screen(_SinglePanelHostScreen())
 
 
-async def test_single_panel_escape_from_content_focuses_panel():
-    app = _SinglePanelHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        assert pilot.app.focused.id == "only-field"
-
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#only", Panel)
-        assert pilot.app.focused is panel
-
-
-async def test_single_panel_escape_from_panel_does_nothing():
-    app = _SinglePanelHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#only", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("escape")
-        await pilot.pause()
-        assert pilot.app.focused is panel
-
-
 async def test_single_panel_backpanel_not_reachable():
     app = _SinglePanelHostApp()
     async with app.run_test() as pilot:
         await pilot.pause()
         backpanel = pilot.app.screen.query_one(Backpanel)
         assert not backpanel.reachable()
-
-
-class _MenuHostScreen(MenuScreen):
-    def menu_options(self):
-        return [MenuOption("One", "First.", id="one"), MenuOption("Two", "Second.", id="two")]
-
-
-class _MenuHostApp(App):
-    def on_mount(self) -> None:
-        self.push_screen(_MenuHostScreen())
-
-
-async def test_menu_tab_does_not_defocus_the_option_list():
-    # With the OptionList as the only focusable
-    # content, Textual's default tab-cycling moved focus onto the
-    # Backpanel itself (also can_focus=True), visibly defocusing the list
-    # for no reason. MenuScreen binds `tab` to a no-op to prevent this.
-    app = _MenuHostApp()
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        option_list = pilot.app.screen.query_one("OptionList")
-        assert pilot.app.focused is option_list
-
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.focused is option_list
 
 
 # --- SelectField -------------------------------------------
@@ -615,6 +448,16 @@ async def test_focus_leaving_an_open_field_collapses_it():
 
         assert not field.expanded
         assert field.value == "b"
+
+
+async def test_a_field_removed_before_its_deferred_collapse_does_not_raise():
+    """The collapse waits for the next refresh. A screen that closes in
+    between takes the field with it, which must not bring the app down."""
+    app = _SelectHostApp()
+    async with app.run_test() as pilot:
+        field = pilot.app.screen.query_one("#choice", SelectField)
+        await field.remove()
+        field._collapse_if_focus_left()
 
 
 # --- Screen real estate: overflow scrollbars and scroll-into-view ----

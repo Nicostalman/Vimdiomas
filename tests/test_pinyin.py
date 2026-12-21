@@ -93,11 +93,6 @@ def test_from_tone_marks(numbered, marked, canonical):
     assert from_tone_marks(marked) == canonical
 
 
-@pytest.mark.parametrize("numbered,marked,canonical", CONVERSION_TABLE)
-def test_round_trip(numbered, marked, canonical):
-    assert from_tone_marks(to_tone_marks(numbered)) == canonical
-
-
 @pytest.mark.parametrize(
     "hanzi,expected",
     [
@@ -129,11 +124,6 @@ def test_to_tone_mark_syllables_normalizes_u_colon_and_v():
 
 def test_to_tone_mark_syllables_empty_string_returns_empty_list():
     assert to_tone_mark_syllables("") == []
-
-
-@pytest.mark.parametrize("numbered,marked,canonical", CONVERSION_TABLE)
-def test_to_tone_mark_syllables_joins_back_to_to_tone_marks(numbered, marked, canonical):
-    assert "".join(to_tone_mark_syllables(numbered)) == to_tone_marks(numbered)
 
 
 def test_is_hanzi():

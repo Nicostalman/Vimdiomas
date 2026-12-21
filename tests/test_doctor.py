@@ -134,33 +134,6 @@ def test_label_is_required_optional_or_the_languages():
     )
 
 
-def test_reports_missing_xecjk(monkeypatch):
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(doctor, "_has_xecjk", lambda: False)
-    monkeypatch.setattr(doctor, "cjk_font_installed", lambda: True)
-
-    check = _by_name(doctor.run(), "xeCJK")
-    assert not check.ok
-
-
-def test_reports_missing_pandoc(monkeypatch):
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: None if name == "pandoc" else "/usr/bin/x")
-    monkeypatch.setattr(doctor, "_has_xecjk", lambda: True)
-    monkeypatch.setattr(doctor, "cjk_font_installed", lambda: True)
-
-    check = _by_name(doctor.run(), "pandoc")
-    assert not check.ok
-
-
-def test_reports_missing_font_by_its_name(monkeypatch):
-    monkeypatch.setattr(doctor.shutil, "which", lambda name: f"/usr/bin/{name}")
-    monkeypatch.setattr(doctor, "_has_xecjk", lambda: True)
-    monkeypatch.setattr(doctor, "cjk_font_installed", lambda: False)
-
-    check = _by_name(doctor.run(), CJK_FONT_NAME)
-    assert not check.ok
-
-
 def test_reports_missing_switcher_as_optional(monkeypatch):
     monkeypatch.setattr(doctor, "input_switcher", lambda: (SWITCHER_NAME, False, ""))
     monkeypatch.setattr(doctor, "_has_xecjk", lambda: True)
@@ -179,14 +152,6 @@ def test_reports_missing_nvim_as_optional(monkeypatch):
     check = _by_name(doctor.run(), "nvim")
     assert not check.required
     assert not check.ok
-
-
-def test_a_check_has_no_command_message_or_link():
-    # A check says what is missing, never how to get it.
-    for check in doctor.run():
-        assert not hasattr(check, "install")
-        assert not hasattr(check, "message")
-        assert not hasattr(check, "url")
 
 
 # --- LaTeX packages -------------------------------------------

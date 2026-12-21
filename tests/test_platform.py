@@ -34,11 +34,11 @@ LAYER_NAMES = [
 ]
 
 
-@pytest.mark.parametrize("name", LAYER_NAMES)
-def test_dispatches_to_this_machines_module(name):
+def test_dispatches_to_this_machines_module():
     # vimdiomas.platform should resolve to this OS's own module — macos.py on
     # a Mac, linux.py on Linux.
-    assert getattr(platform_layer, name) is getattr(_EXPECTED_MODULE, name)
+    for name in LAYER_NAMES:
+        assert getattr(platform_layer, name) is getattr(_EXPECTED_MODULE, name), name
 
 
 def test_both_modules_offer_the_whole_surface():

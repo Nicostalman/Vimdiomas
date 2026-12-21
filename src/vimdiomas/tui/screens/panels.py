@@ -471,7 +471,9 @@ class SelectField(Vertical):
         self.call_after_refresh(self._collapse_if_focus_left)
 
     def _collapse_if_focus_left(self) -> None:
-        if not self.is_mounted:
+        # Not `is_mounted`, which stays true once the field is gone: its
+        # screen may have closed while this waited.
+        if not self.is_attached:
             return
         focused = self.screen.focused
         if focused is not None and (focused is self or self in focused.ancestors):

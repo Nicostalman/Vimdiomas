@@ -35,7 +35,7 @@ Set up once: `uv sync --extra dev`.
 
 - While working, run the fast loop (about 30 s, no pandoc or xelatex):
   `uv run pytest -n auto -m "not integration"`
-- Before you finish, run the whole suite (about 40 s; it compiles real PDFs):
+- Before you finish, run the whole suite (about 60 s; it compiles real PDFs):
   `uv run pytest -n auto`
 
 `integration` marks a test that runs pandoc, xelatex or Poppler for real.

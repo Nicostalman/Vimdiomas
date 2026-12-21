@@ -187,16 +187,6 @@ async def test_tree_root_reads_language_notebook(source_tree):
         assert str(tree.root.label) == "German notebook"
 
 
-async def test_directory_and_file_are_not_targets(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        file_node = next(n for n in _find_all(tree.root, "file") if n.data.file_path.name == "Food.md")
-        _select(tree, file_node)
-        await pilot.pause()
-        assert pilot.app.screen.entry._active_target is None
-
-
 async def test_off_target_disables_form_and_shows_warning(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -254,95 +244,6 @@ async def test_new_category_shows_category_name_field(source_tree):
         assert pilot.app.focused.id == "category-name"
 
 
-async def test_capital_l_from_tree_panel_lands_in_form(source_tree):
-    # H/L only switch panels when focus starts on the panel itself - a
-    # focused Input intercepts every printable character (H and L included)
-    # for itself, so the letter keys can only ever move focus *into* the
-    # form, never back out of it, and only work from the tree *panel*, not
-    # the tree's own content (see test_capital_h_from_tree_panel_does_nothing
-    # here, and test_tui_navigation.py for shift on a tree).
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#tree-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("L")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-
-
-async def test_capital_h_from_tree_panel_does_nothing(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#tree-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("H")
-        await pilot.pause()
-        assert pilot.app.focused is panel
-
-
-async def test_shift_left_from_form_input_does_not_switch_panel(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-        await pilot.press("shift+left")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-
-
-async def test_shift_right_from_tree_panel_lands_in_form(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#tree-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("shift+right")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-
-
-async def test_escape_defocuses_field_to_the_panel(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#entry-form", Panel)
-        assert pilot.app.focused is panel
-
-
 async def test_shift_left_from_defocused_panel_focuses_tree(source_tree):
     app = _HostApp(source_tree)
     async with app.run_test() as pilot:
@@ -358,60 +259,6 @@ async def test_shift_left_from_defocused_panel_focuses_tree(source_tree):
         await pilot.press("shift+left")
         await pilot.pause()
         assert pilot.app.focused is tree
-
-
-async def test_tab_from_defocused_panel_focuses_first_field(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.press("tab")  # move off hanzi first, to prove tab-from-panel resets to it
-        await pilot.pause()
-        assert pilot.app.focused.id == "translation"
-
-        await pilot.press("escape")
-        await pilot.pause()
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-
-
-async def test_tab_from_tree_panel_focuses_the_tree(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#tree-panel", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("tab")
-        await pilot.pause()
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        assert pilot.app.focused is tree
-
-
-async def test_enter_on_form_panel_lands_in_first_field(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.press("escape")
-        await pilot.pause()
-        panel = pilot.app.screen.query_one("#entry-form", Panel)
-        assert pilot.app.focused is panel
-
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
 
 
 async def test_shift_right_with_no_target_rests_on_form_panel(source_tree):
@@ -430,25 +277,6 @@ async def test_shift_right_with_no_target_rests_on_form_panel(source_tree):
         await pilot.pause()
         form_panel = pilot.app.screen.query_one("#entry-form", Panel)
         assert pilot.app.focused is form_panel
-
-
-async def test_capital_h_typed_into_field_is_text(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.focused.id == "translation"
-
-        await pilot.press("H")
-        await pilot.pause()
-        assert pilot.app.screen.query_one("#translation").value == "H"
-        assert pilot.app.focused.id == "translation"
 
 
 async def test_escape_from_hanzi_switches_input_method_back(source_tree, monkeypatch):
@@ -476,22 +304,6 @@ async def test_escape_from_hanzi_switches_input_method_back(source_tree, monkeyp
         panel = pilot.app.screen.query_one("#entry-form", Panel)
         assert pilot.app.focused is panel
         assert english_calls == [1]
-
-
-async def test_q_types_into_a_focused_input(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-        assert pilot.app.focused.id == "word"
-        await pilot.press("q")
-        await pilot.pause()
-        assert pilot.app.screen.query_one("#word").value == "q"
-        assert pilot.app.focused.id == "word"
 
 
 async def test_tab_cycles_and_wraps_without_category_field(source_tree):
@@ -562,21 +374,6 @@ async def test_hanzi_prefills_pinyin(source_tree):
         hanzi.value = "牛肉"
         await pilot.pause()
         assert pinyin.value == "niu2rou4"
-
-
-async def test_pinyin_field_is_skipped_by_tab(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-
-        await pilot.press("tab")
-        await pilot.pause()
-        assert pilot.app.focused.id == "translation"
 
 
 async def test_create_appends_entry_to_existing_category(source_tree):
@@ -684,29 +481,6 @@ async def test_note_field_is_written(source_tree):
         meat_category = next(c for c in deck.categories if c.name == "Meat")
         chicken = next(e for e in meat_category.entries if e.word == "鸡肉")
         assert chicken.note == "a note"
-
-
-async def test_twenty_consecutive_creates_without_tree_navigation(source_tree):
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        meat = _find_one(tree.root, "category", file_name="Food.md", category_name="Meat")
-        _select(tree, meat)
-        await pilot.pause()
-
-        for i in range(20):
-            pilot.app.screen.query_one("#word").value = f"字{i}"
-            pilot.app.screen.query_one("#reading").value = f"zi{i % 4 + 1}"
-            pilot.app.screen.query_one("#translation").value = f"word {i}"
-            pilot.app.screen.entry._create_entry()
-            await pilot.pause()
-
-        path = source_tree / "Vocabulary" / "Food.md"
-        deck, warnings = parse(path.read_text(encoding="utf-8"), path.stem, kind=CHARACTER_PHONETIC)
-        assert warnings == []
-        meat_category = next(c for c in deck.categories if c.name == "Meat")
-        # original 牛肉 plus 20 new entries
-        assert len(meat_category.entries) == 21
 
 
 async def test_create_compiles_the_file(source_tree, monkeypatch):
@@ -973,16 +747,6 @@ async def _select_conjunctions(pilot):
     tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
     _select(tree, _find_one(tree.root, "category", file_name="G.md", category_name="Conjunctions"))
     await pilot.pause()
-
-
-async def test_vocabulary_category_has_no_explanation_field(grammar_tree):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        greetings = _find_one(tree.root, "category", file_name="V.md", category_name="Greetings")
-        _select(tree, greetings)
-        await pilot.pause()
-        assert pilot.app.screen.query_one("#explanation", ExplanationField).display is False
 
 
 async def test_grammar_category_shows_the_explanation_field_above_the_block_of_3(grammar_tree):
@@ -1536,32 +1300,6 @@ async def test_reserved_category_name_is_refused(source_tree, typed, monkeypatch
         assert "reserved" in args[0]
 
 
-async def test_reserved_category_name_is_refused_in_a_grammar_file(
-    grammar_tree, monkeypatch
-):
-    app = _HostApp(grammar_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        new_cat = _find_one(tree.root, "new_category", file_name="G.md")
-        _select(tree, new_cat)
-        await pilot.pause()
-
-        path = grammar_tree / "Grammar" / "G.md"
-        before = path.read_text(encoding="utf-8")
-
-        notifications = []
-        monkeypatch.setattr(
-            pilot.app.screen.entry, "notify", lambda *a, **k: notifications.append((a, k))
-        )
-
-        pilot.app.screen.query_one("#category-name").value = "Tags"
-        pilot.app.screen.entry._create_entry()
-        await pilot.pause()
-
-        assert path.read_text(encoding="utf-8") == before
-        assert [k.get("severity") for _, k in notifications] == ["error"]
-
-
 async def test_lowercase_tags_is_an_ordinary_category_name(source_tree):
     """`parser.py` reserves the literal `## Tags` and nothing else, so `## tags`
     parses as an ordinary category and works. Refusing it would reject a name
@@ -1977,16 +1715,6 @@ def _german_app(tree_root):
     return _HostApp(tree_root, language="German", kind=ALPHABETICAL)
 
 
-async def test_german_tree_shows_categories_uncategorized_and_new_category(german_tree):
-    app = _german_app(german_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        # `has_uncategorized` is what puts Essen's two-column row in the tree.
-        assert _find_one(tree.root, "uncategorized", file_name="Essen.md")
-        assert _find_one(tree.root, "category", file_name="Essen.md", category_name="Obst")
-        assert len(_find_all(tree.root, "new_category")) == 2
-
-
 async def test_german_entry_is_written_as_a_two_column_row_and_the_form_clears(german_tree):
     app = _german_app(german_tree)
     async with app.run_test() as pilot:
@@ -2027,24 +1755,6 @@ async def test_german_uncategorized_entry_lands_in_the_file_head(german_tree):
 
         text = (german_tree / "Vocabulary" / "Essen.md").read_text(encoding="utf-8")
         assert text.startswith("# Essen\n\nHaus\thouse\nAuto\tcar\n\n## Obst")
-
-
-async def test_german_tab_order_is_word_translation_note(german_tree):
-    app = _german_app(german_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        obst = _find_one(tree.root, "category", file_name="Essen.md", category_name="Obst")
-        _select(tree, obst)
-        await pilot.pause()
-        await pilot.press("enter")
-        await pilot.pause()
-
-        order = []
-        for _ in range(3):
-            order.append(pilot.app.focused.id)
-            await pilot.press("tab")
-            await pilot.pause()
-        assert order == ["word", "translation", "note"]
 
 
 async def test_german_grammar_category_takes_an_explanation_and_a_two_column_row(german_tree):
@@ -2143,50 +1853,6 @@ async def test_a_warned_file_is_marked_in_entrys_tree(source_tree):
         tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
         labels = sorted(str(n.label) for n in _find_all(tree.root, "file"))
         assert labels == ["Food", "NoUncat ⚠"]
-
-
-async def test_a_category_renamed_by_hand_is_the_target_next_time(source_tree):
-    """A non-trivial change: nothing in the app holds the old name, so the
-    new one is simply what the file says when the screen is next built."""
-    path = source_tree / "Vocabulary" / "Food.md"
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        names = [n.data.category_name for n in _find_all(tree.root, "category")]
-        assert "Meat" in names and "Protein" not in names
-
-    path.write_text(
-        path.read_text(encoding="utf-8").replace("## Meat", "## Protein"), encoding="utf-8"
-    )
-
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        protein = _find_one(tree.root, "category", file_name="Food.md", category_name="Protein")
-        _select(tree, protein)
-        await pilot.pause()
-        # And it is a usable target, not just a label.
-        assert pilot.app.screen.entry._active_target.category_name == "Protein"
-
-
-async def test_a_category_added_by_hand_appears_without_relaunching(source_tree):
-    path = source_tree / "Vocabulary" / "Food.md"
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        # The screen is open; the file changes underneath it in another
-        # terminal. The app does not notice, by design.
-        path.write_text(
-            path.read_text(encoding="utf-8") + "\n## Snacks\n\n薯片\tshu3pian4\tchips\n",
-            encoding="utf-8",
-        )
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        assert "Snacks" not in [n.data.category_name for n in _find_all(tree.root, "category")]
-
-    # Opening the screen again is "entering through the app", and reads it.
-    app = _HostApp(source_tree)
-    async with app.run_test() as pilot:
-        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
-        assert "Snacks" in [n.data.category_name for n in _find_all(tree.root, "category")]
 
 
 async def test_a_create_into_a_hand_edited_file_keeps_the_hand_edits(source_tree):

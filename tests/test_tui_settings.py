@@ -404,53 +404,34 @@ async def test_adding_italian_writes_the_folder_and_the_config(config):
         await _open_add_form(pilot)
         await _press_add(pilot)
 
-        tree = config.tree_root("Italian")
-        assert tree.is_dir()
-        assert load_config().language("Italian") is not None
-        assert [entry.name for entry in load_config().languages] == [
-            "Chinese",
-            "German",
-            "Italian",
-        ]
-        assert [entry.name for entry in pilot.app.config.languages] == [
-            "Chinese",
-            "German",
-            "Italian",
-        ]
-
-
-async def test_the_answers_are_stored_with_the_language(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_add_form(pilot)
-        expected = (GERMAN, ENGLISH)  # preselection: German layout, then the first plain one
-        await _press_add(pilot)
-        entry = load_config().language("Italian")
-        # Italian has no layout in SOURCES, so the first source is preselected.
-        assert (entry.input_method, entry.translation_input_method) == (
-            ENGLISH,
-            GERMAN,
-        ) or (entry.input_method, entry.translation_input_method) == expected
-
-
-async def test_adding_returns_to_settings_with_a_notification(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_add_form(pilot)
-        await _press_add(pilot)
-
         assert isinstance(pilot.app.screen, SettingsScreen)
-        assert [n.message for n in pilot.app._notifications] == ["Italian added."]
+        assert _notices(pilot) == ["Italian added."]
+        assert config.tree_root("Italian").is_dir()
+        for stored in (load_config(), pilot.app.config):
+            assert [entry.name for entry in stored.languages] == ["Chinese", "German", "Italian"]
+        # Italian has no layout in SOURCES, so the first source is preselected,
+        # and the translation gets the first other keyboard layout.
+        italian = load_config().language("Italian")
+        assert (italian.input_method, italian.translation_input_method) == (ENGLISH, GERMAN)
 
 
-async def test_the_new_language_reaches_the_landing_menu_without_relaunching(config):
+async def test_the_new_language_reaches_every_menu_without_relaunching(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _open_add_form(pilot)
         await _press_add(pilot)
-        await pilot.press("q")
-        await pilot.pause()
 
+        await _select(pilot, 0)
+        assert isinstance(pilot.app.screen, InputMethodLanguagesScreen)
+        assert _labels(pilot) == ["Chinese", "German", "Italian"]
+        await _answer(pilot, "q")
+
+        await _select(pilot, ADD_LANGUAGE)
+        assert isinstance(pilot.app.screen, AddLanguageScreen)
+        assert _labels(pilot) == ["French", "English", "Spanish"]
+        await _answer(pilot, "q")
+
+        await _answer(pilot, "q")
         assert isinstance(pilot.app.screen, LandingMenuScreen)
         assert _labels(pilot) == [
             "Chinese notebook",
@@ -458,42 +439,13 @@ async def test_the_new_language_reaches_the_landing_menu_without_relaunching(con
             "Italian notebook",
             "Settings",
         ]
+        # Settings was highlighted when it was opened, and still is, though
+        # its index moved from 2 to 3.
+        assert pilot.app.screen.query_one("OptionList").highlighted_option.id == "settings"
+
         await _select(pilot, 2)
         assert isinstance(pilot.app.screen, MainMenuScreen)
         assert pilot.app.screen.language == "Italian"
-
-
-async def test_the_landing_highlight_stays_on_the_same_option(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_add_form(pilot)
-        await _press_add(pilot)
-        await pilot.press("q")
-        await pilot.pause()
-        # Settings was highlighted when it was opened, and still is, though
-        # its index moved from 2 to 3.
-        option_list = pilot.app.screen.query_one("OptionList")
-        assert option_list.highlighted_option.id == "settings"
-
-
-async def test_input_methods_lists_the_new_language(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_add_form(pilot)
-        await _press_add(pilot)
-        await _select(pilot, 0)
-        assert isinstance(pilot.app.screen, InputMethodLanguagesScreen)
-        assert _labels(pilot) == ["Chinese", "German", "Italian"]
-
-
-async def test_the_added_language_leaves_the_picker(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_add_form(pilot)
-        await _press_add(pilot)
-        await _select(pilot, ADD_LANGUAGE)
-        assert isinstance(pilot.app.screen, AddLanguageScreen)
-        assert _labels(pilot) == ["French", "English", "Spanish"]
 
 
 async def test_an_existing_tree_folder_is_adopted_untouched(config):
@@ -511,25 +463,7 @@ async def test_an_existing_tree_folder_is_adopted_untouched(config):
         assert pilot.app.config.language("Italian") is not None
 
 
-async def test_a_failed_save_shows_the_error_and_changes_nothing(config, monkeypatch):
-    def failing_save(config):
-        raise OSError("disk full")
-
-    monkeypatch.setattr("vimdiomas.tui.screens.settings.save_config", failing_save)
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_add_form(pilot)
-        await _press_add(pilot)
-
-        screen = pilot.app.screen
-        assert isinstance(screen, AddLanguageFormScreen)
-        error = screen.query_one("#add-language-error")
-        assert error.display
-        assert "disk full" in str(error.render())
-        assert [entry.name for entry in pilot.app.config.languages] == ["Chinese", "German"]
-
-
-async def test_a_failed_save_can_be_retried(config, monkeypatch):
+async def test_a_failed_save_shows_the_error_and_can_be_retried(config, monkeypatch):
     from vimdiomas.tui.screens import settings
 
     real_save = settings.save_config
@@ -547,6 +481,11 @@ async def test_a_failed_save_can_be_retried(config, monkeypatch):
         await _open_add_form(pilot)
         await _press_add(pilot)
         assert isinstance(pilot.app.screen, AddLanguageFormScreen)
+        error = pilot.app.screen.query_one("#add-language-error")
+        assert error.display
+        assert "disk full" in str(error.render())
+        assert [entry.name for entry in pilot.app.config.languages] == ["Chinese", "German"]
+
         # A button ignores a second press while it is still showing the first
         # (Textual's ~0.2s active state).
         await pilot.pause(0.4)
@@ -715,14 +654,6 @@ async def test_the_picker_lists_the_registered_languages_in_config_order(config)
             "Remove Chinese. You'll be asked about its notes.",
             "Remove German. You'll be asked about its notes.",
         ]
-
-
-async def test_the_picker_lists_a_name_outside_the_registry(config):
-    config.languages.append(LanguageConfig(name="Klingon"))
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _open_remove_picker(pilot)
-        assert _labels(pilot) == ["Chinese", "German", "Klingon"]
 
 
 async def test_the_first_dialog_names_the_language(config):
@@ -894,13 +825,22 @@ async def test_markup_in_a_name_or_path_is_shown_literally(config):
         assert _notices(pilot) == ["[b]Odd[/] removed."]
 
 
-async def test_the_language_leaves_the_landing_menu_without_relaunching(config):
+async def test_the_language_leaves_every_menu_without_relaunching(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
         await _remove(pilot, GERMAN_ROW, "y")
-        await pilot.press("q")
-        await pilot.pause()
 
+        await _select(pilot, 0)
+        assert isinstance(pilot.app.screen, InputMethodLanguagesScreen)
+        assert _labels(pilot) == ["Chinese"]
+        await _answer(pilot, "q")
+
+        await _select(pilot, REMOVE_LANGUAGE)
+        assert isinstance(pilot.app.screen, RemoveLanguageScreen)
+        assert _labels(pilot) == ["Chinese"]
+        await _answer(pilot, "q")
+
+        await _answer(pilot, "q")
         assert isinstance(pilot.app.screen, LandingMenuScreen)
         assert _labels(pilot) == ["Chinese notebook", "Settings"]
         assert pilot.app.screen.query_one("OptionList").highlighted_option.id == "settings"
@@ -909,35 +849,18 @@ async def test_the_language_leaves_the_landing_menu_without_relaunching(config):
 async def test_the_landing_highlight_falls_back_when_its_language_is_removed(config):
     app = VimdiomasApp(config)
     async with app.run_test() as pilot:
-        await _open_settings(pilot)
-        await pilot.press("q")
-        await pilot.pause()
-        pilot.app.screen.query_one("OptionList").highlighted = 1  # German
-        # Remove German from Settings, then come back with the highlight on it.
-        await _open_settings(pilot)
-        await _select(pilot, REMOVE_LANGUAGE)
-        await _select(pilot, GERMAN_ROW)
-        await _answer(pilot, "y")
-        await pilot.press("q")
-        await pilot.pause()
+        landing_list = pilot.app.screen.query_one("OptionList")
+        await _remove(pilot, GERMAN_ROW, "y")
+        # Opening Settings highlighted it, so put the highlight on German.
+        landing_list.highlighted = 1
+        assert landing_list.highlighted_option.id == "language:German"
+
+        await _answer(pilot, "q")
         assert _labels(pilot) == ["Chinese notebook", "Settings"]
-
-
-async def test_input_methods_no_longer_lists_the_language(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _remove(pilot, GERMAN_ROW, "y")
-        await _select(pilot, 0)
-        assert isinstance(pilot.app.screen, InputMethodLanguagesScreen)
-        assert _labels(pilot) == ["Chinese"]
-
-
-async def test_the_picker_drops_the_removed_language(config):
-    app = VimdiomasApp(config)
-    async with app.run_test() as pilot:
-        await _remove(pilot, GERMAN_ROW, "y")
-        await _select(pilot, REMOVE_LANGUAGE)
-        assert _labels(pilot) == ["Chinese"]
+        assert landing_list.highlighted_option.id == "language:Chinese"
+        assert await _legend_texts(pilot, 1) == [
+            "Add words, explore and compile your Chinese notes."
+        ]
 
 
 async def _remove_every_language(pilot):
