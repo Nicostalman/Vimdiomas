@@ -1,6 +1,8 @@
 """Settings and what is real under it: input methods, adding a
 language and removing one."""
 
+from dataclasses import replace
+
 import pytest
 
 from vimdiomas.config import Config, LanguageConfig, load_config
@@ -1018,3 +1020,22 @@ async def test_removing_then_re_adding_restores_the_kept_notes(config):
         await _select(pilot, 1)  # Chinese notebook, now after German
         assert isinstance(pilot.app.screen, MainMenuScreen)
         assert pilot.app.screen.language == "Chinese"
+
+
+async def test_input_methods_that_cannot_be_saved_change_nothing(config, monkeypatch):
+    def failing_save(config):
+        raise OSError("disk full")
+
+    monkeypatch.setattr("vimdiomas.tui.screens.settings.save_config", failing_save)
+    app = VimdiomasApp(config)
+    async with app.run_test() as pilot:
+        await pilot.app.push_screen(InputMethodSettingsScreen("Chinese"))
+        await pilot.pause()
+        before = replace(config.language("Chinese"))
+        pilot.app.screen.query_one(f"#{LANGUAGE_FIELD_ID}", SelectField).value = GERMAN
+        pilot.app.screen.query_one("#save-button").press()
+        await pilot.pause()
+
+        assert isinstance(pilot.app.screen, InputMethodSettingsScreen)
+        assert any("disk full" in n.message for n in pilot.app._notifications)
+        assert config.language("Chinese") == before

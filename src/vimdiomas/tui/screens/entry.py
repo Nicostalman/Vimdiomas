@@ -26,6 +26,7 @@ from vimdiomas.models import (
     explanation_problem,
     ordered_categories,
     subtitle_text,
+    word_problem,
 )
 from vimdiomas.parser import parse
 from vimdiomas.pinyin import (
@@ -1092,11 +1093,11 @@ class EntryView(Horizontal):
             self._create_grammar_entry(target)
             return
 
-        word = self.query_one("#word", Input).value
+        word = self.query_one("#word", Input).value.strip()
         translation = self.query_one("#translation", Input).value
         note = self.query_one("#note", Input).value or None
 
-        if not word:
+        if not word or self._refuse_word(word):
             return
 
         reading = self._reading_to_store(word)
@@ -1140,10 +1141,10 @@ class EntryView(Horizontal):
                 explanation_field.focus()
                 return
 
-        word = self.query_one("#word", Input).value
+        word = self.query_one("#word", Input).value.strip()
         translation = "" if self._is_structure() else self.query_one("#translation", Input).value
 
-        if not paragraphs and not word:
+        if (not paragraphs and not word) or self._refuse_word(word):
             return
 
         entry = None
@@ -1177,6 +1178,16 @@ class EntryView(Horizontal):
             message = f"{word} added successfully!"
         self.notify(message, markup=False)
         self._focus_first_field()
+
+    def _refuse_word(self, word: str) -> bool:
+        """Notify and return `True` if `word` would not read back from the
+        file as a word."""
+        problem = word_problem(word)
+        if problem is None:
+            return False
+        self.notify(problem, severity="error", markup=False)
+        self.query_one("#word", Input).focus()
+        return True
 
     def _refuse_category_name(self, name: str) -> bool:
         """Notify and return `True` if `name` would not read back from the
@@ -1220,6 +1231,14 @@ class EntryView(Horizontal):
 
         deck = self._read_deck(target)
         if deck is None:
+            return
+        if any(category.name == category_name for category in deck.categories):
+            # Added outside the app since the tree was built: the tree is read
+            # again, and the category selected as above.
+            self._rebuild_tree(_is_category(path, category_name))
+            self._clear_form()
+            self._focus_first_field()
+            self.notify(f"{category_name} already exists — selected.", markup=False)
             return
         deck.categories.append(Category(name=category_name, entries=[], grammar=grammar))
         if not self._save(deck, path):

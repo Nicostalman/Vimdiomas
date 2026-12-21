@@ -148,6 +148,7 @@ class CompileQueue:
     def __init__(self) -> None:
         self._lock = Lock()
         self._waiting: set[Path] = set()
+        self._running: Path | None = None
 
     def ask(self, source_path: Path) -> None:
         self._waiting.add(source_path)
@@ -156,12 +157,29 @@ class CompileQueue:
         with self._lock:
             if source_path not in self._waiting:
                 return
+            # Running before it stops waiting, so that `unfinished`, on
+            # another thread, always finds it in one of the two.
+            self._running = source_path
             self._waiting.discard(source_path)
-            compile_it()
+            try:
+                compile_it()
+            finally:
+                self._running = None
+
+    def unfinished(self, path: Path) -> list[Path]:
+        """The files at or under `path` waiting to be compiled or compiling.
+        Asked for right before `path` is renamed: their compiles look for them
+        under the old name, so they are to be asked for again."""
+        asked = self._waiting | ({self._running} if self._running else set())
+        return sorted(source for source in asked if source.is_relative_to(path))
 
 
 # One for the whole app: the staleness cache is one file.
 _COMPILE_QUEUE = CompileQueue()
+
+
+def unfinished_autocompiles(path: Path) -> list[Path]:
+    return _COMPILE_QUEUE.unfinished(path)
 
 
 def request_autocompile(
@@ -205,7 +223,24 @@ def open_source_pdf(app: App, source_path: Path, *, kind: LanguageKind) -> None:
     open_file(pdf_path)
 
 
-class VimTree(Tree[TreeDataT]):
+class GoesHomeOnGg:
+    """Mixin for a widget that goes to its first line with `gg`. The widget
+    binds `g` to the `g` action itself: Textual reads no bindings here."""
+
+    # Whether the last key was a `g` still waiting for its second one.
+    _g_pressed = False
+
+    def on_key(self, event: Key) -> None:
+        if event.key != "g":
+            self._g_pressed = False
+
+    def action_g(self) -> None:
+        if self._g_pressed:
+            self.action_scroll_home()
+        self._g_pressed = not self._g_pressed
+
+
+class VimTree(GoesHomeOnGg, Tree[TreeDataT]):
     """The shared aesthetic and vim motion for every tree in the app.
 
     `Tree` has no default binding for plain left/right (only shift+left/
@@ -227,18 +262,6 @@ class VimTree(Tree[TreeDataT]):
         Binding("G", "scroll_end", "Last line", show=False),
         Binding("g", "g", "First line (gg)", show=False),
     ]
-
-    # Whether the last key was a `g` still waiting for its second one.
-    _g_pressed = False
-
-    def on_key(self, event: Key) -> None:
-        if event.key != "g":
-            self._g_pressed = False
-
-    def action_g(self) -> None:
-        if self._g_pressed:
-            self.action_scroll_home()
-        self._g_pressed = not self._g_pressed
 
 
 class NoShiftArrowsTree(VimTree[TreeDataT]):

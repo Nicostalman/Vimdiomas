@@ -237,13 +237,29 @@ def directory_already_in_shell_config(directory: Path) -> bool:
     wizard's report should say so rather than claiming it's about to add a
     line that's already there.
     """
-    config_path = shell_config_path()
-    if not config_path.exists():
-        return False
     try:
-        return _home_relative(directory) in config_path.read_text(encoding="utf-8")
+        return _mentions(_read_shell_config(shell_config_path()), directory)
     except OSError:
         return False
+
+
+def _read_shell_config(config_path: Path) -> str:
+    """Its text, empty if it doesn't exist. It is only searched and appended
+    to, so a byte that isn't UTF-8 (an old comment in Latin-1) is no problem."""
+    if not config_path.exists():
+        return ""
+    return config_path.read_text(encoding="utf-8", errors="replace")
+
+
+def _mentions(shell_config: str, directory: Path) -> bool:
+    """Whether a line of `shell_config` that isn't a comment names `directory`.
+    oh-my-zsh's template has `~/.local/bin` in a commented-out line."""
+    shown = _home_relative(directory)
+    return any(
+        shown in line
+        for line in shell_config.splitlines()
+        if not line.lstrip().startswith("#")
+    )
 
 
 def ensure_on_path(directory: Path) -> PathEnsureResult:
@@ -272,13 +288,13 @@ def ensure_on_path(directory: Path) -> PathEnsureResult:
     line = path_export_line(directory)
 
     try:
-        existing = config_path.read_text(encoding="utf-8") if config_path.exists() else ""
+        existing = _read_shell_config(config_path)
     except OSError as error:
         return PathEnsureResult(
             added=False, already_present=False, config_path=config_path, error=str(error)
         )
 
-    if _home_relative(directory) in existing:
+    if _mentions(existing, directory):
         return PathEnsureResult(added=False, already_present=True, config_path=config_path)
 
     try:

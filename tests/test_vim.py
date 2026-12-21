@@ -97,6 +97,8 @@ def test_motions(before, keys, after):
         ("|one\n  two", "J", "one| two"),
         ("|a\nb\nc", "3J", "a b| c"),
         ("|a", "J", "|a"),
+        ("one\n|\ntwo", "J", "one\n|two"),
+        ("one\n|", "J", "one\n|"),
     ],
 )
 def test_edits(before, keys, after):

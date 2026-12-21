@@ -416,3 +416,33 @@ def test_a_stray_note_under_a_late_header_does_not_become_an_entrys_note():
     deck, _ = parse("你\tni3\tyou\n\n# U\n    *stray*\n", "U", kind=CHARACTER_PHONETIC)
     again, _ = parse(write(deck, kind=CHARACTER_PHONETIC), "U", kind=CHARACTER_PHONETIC)
     assert again.uncategorized[0].note is None
+
+
+def test_a_word_that_would_read_back_as_a_category_is_refused():
+    deck = Deck(title="Haus", uncategorized=[Entry("## Haus", "", "casa")])
+    with pytest.raises(ValueError, match="##"):
+        write(deck, kind=ALPHABETICAL)
+
+
+@pytest.mark.parametrize("word", ["##", "##Haus", "# Haus", "Haus ## x"])
+def test_a_word_with_a_hash_that_is_not_a_category_round_trips(word):
+    deck = Deck(title="Haus", uncategorized=[Entry(word, "", "casa")])
+    assert parse(write(deck, kind=ALPHABETICAL), "Haus", kind=ALPHABETICAL) == (deck, [])
+
+
+def test_save_keeps_the_permissions_of_the_file(tmp_path):
+    path = tmp_path / "Haus.md"
+    path.write_text("# Haus\n")
+    path.chmod(0o644)
+    save(Deck(title="Haus"), path, kind=ALPHABETICAL)
+    assert path.stat().st_mode & 0o777 == 0o644
+
+
+def test_save_through_a_symbolic_link_writes_the_file_it_points_to(tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    real, link = tmp_path / "elsewhere" / "Haus.md", tmp_path / "Haus.md"
+    real.write_text("# Haus\n")
+    link.symlink_to(real)
+    save(Deck(title="Haus", uncategorized=[Entry("Haus", "", "casa")]), link, kind=ALPHABETICAL)
+    assert link.is_symlink()
+    assert "casa" in real.read_text()

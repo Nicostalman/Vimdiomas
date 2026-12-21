@@ -393,6 +393,8 @@ class NormalMode:
 
     def _join(self, count: int, text: str, cursor: int) -> Step:
         start, end = line_start(text, cursor), line_end(text, cursor)
+        if end == len(text):
+            return Step(cursor)
         joined, landed = text[start:end], cursor
         for _ in range(max(count, 2) - 1):
             if end == len(text):
@@ -402,7 +404,5 @@ class NormalMode:
             landed = start + len(joined)
             needs_space = joined and line and not joined[-1].isspace()
             joined += (" " if needs_space else "") + line
-        if landed == cursor:
-            return Step(cursor)
         after = text[:start] + joined + text[end:]
         return Step(resting(after, landed), edit=(start, end, joined))

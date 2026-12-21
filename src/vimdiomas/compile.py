@@ -4,8 +4,10 @@ import hashlib
 import importlib.resources
 import json
 import re
+import shutil
 import string
 import subprocess
+import tempfile
 import unicodedata
 from dataclasses import dataclass, field, replace
 from pathlib import Path
@@ -480,9 +482,17 @@ def render_source(source_path: Path, *, kind: LanguageKind) -> Render:
 
 
 def _run_pandoc(markdown: str, notebook_path: Path, kind: LanguageKind) -> None:
-    notebook_path.parent.mkdir(parents=True, exist_ok=True)
+    """Write the PDF of `markdown` to `notebook_path`, whole or not at all.
+
+    pandoc writes it somewhere else and it is moved into place: given a
+    directory that isn't there, pandoc creates it, so one renamed meanwhile
+    would come back under its old name. This way the move fails instead."""
     template_ref = importlib.resources.files("vimdiomas") / "templates" / "xecjk.tex"
-    with importlib.resources.as_file(template_ref) as template_path:
+    with (
+        importlib.resources.as_file(template_ref) as template_path,
+        tempfile.TemporaryDirectory(prefix="vimdiomas-") as output_dir,
+    ):
+        output_path = Path(output_dir) / "notebook.pdf"
         subprocess.run(
             [
                 "pandoc",
@@ -495,12 +505,13 @@ def _run_pandoc(markdown: str, notebook_path: Path, kind: LanguageKind) -> None:
                 "--shift-heading-level-by=-1",
                 *(["-V", f"cjkfont={kind.cjk_font}"] if kind.cjk_font else []),
                 "-o",
-                str(notebook_path),
+                str(output_path),
             ],
             input=markdown.encode("utf-8"),
             check=True,
             capture_output=True,
         )
+        shutil.move(output_path, notebook_path)
 
 
 def compile_file(

@@ -11,6 +11,7 @@ second, separate confirmation.
 """
 
 import shutil
+from dataclasses import replace
 from pathlib import Path
 
 from textual.app import ComposeResult
@@ -93,7 +94,7 @@ class SettingsScreen(MenuScreen):
 # screen's legend, not here.
 NAVIGATION_KEYS = [
     ("j / k", "down / up"),
-    ("gg / G", "first / last line of a tree"),
+    ("gg / G", "first / last line of a tree or a report"),
     ("Enter", "go in: a panel, an option, a file"),
     ("Esc", "go out, to the panel around"),
     ("Shift+H/J/K/L", "from a panel, to the one on that side"),
@@ -248,9 +249,9 @@ class InputMethodSettingsScreen(FormScreen):
     """The wizard's input-method question again, prefilled from the config.
 
     Saving rewrites the whole config through `save_config` (atomic temp file
-    + `os.replace`, the project's standing convention) **and** mutates the
-    running `Config` in place, so Entry picks the change up without a
-    relaunch — the point of having this screen at all.
+    + `os.replace`, the project's standing convention) **and**, once that has
+    succeeded, mutates the running `Config` in place, so Entry picks the
+    change up without a relaunch — the point of having this screen at all.
     """
 
     def __init__(self, language: str) -> None:
@@ -285,11 +286,28 @@ class InputMethodSettingsScreen(FormScreen):
 
     def _save(self) -> None:
         input_method, translation = read_fields(self)
-        entry = self.app.config.language(self.language)
+        config = self.app.config
+        entry = config.language(self.language)
         if entry is not None:
+            changed = replace(
+                entry, input_method=input_method, translation_input_method=translation
+            )
+            try:
+                save_config(
+                    Config(
+                        user_name=config.user_name,
+                        root=config.root,
+                        languages=[changed if e is entry else e for e in config.languages],
+                    )
+                )
+            except (OSError, ValueError) as exc:
+                # The running config is as it was, and the form stays up.
+                self.app.notify(
+                    f"Could not save the input methods: {exc}", severity="error", markup=False
+                )
+                return
             entry.input_method = input_method
             entry.translation_input_method = translation
-            save_config(self.app.config)
         self.app.pop_screen()
 
 
@@ -300,9 +318,8 @@ class AddLanguageFormScreen(FormScreen):
     *Add* checks what the language needs, then creates its tree folder, saves
     a **copy** of the config with the language appended, and only once that
     save has succeeded appends it to the running config — so a failed save
-    can't leave the running app ahead of the file, which `InputMethodSettings
-    Screen` (save the live config in place) can't promise. Both this form and
-    the picker under it close, and Settings notifies.
+    can't leave the running app ahead of the file. Both this form and the
+    picker under it close, and Settings notifies.
     """
 
     def __init__(self, language: str) -> None:

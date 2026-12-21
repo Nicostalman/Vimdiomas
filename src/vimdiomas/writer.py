@@ -1,5 +1,6 @@
 import os
 import shlex
+import shutil
 import tempfile
 from pathlib import Path
 
@@ -13,6 +14,7 @@ from vimdiomas.models import (
     category_heading,
     explanation_problem,
     ordered_categories,
+    word_problem,
 )
 
 # A tab shifts the columns of a triad row and a newline splits it in two, so
@@ -50,6 +52,9 @@ def _render_entries(lines: list[str], entries: list[Entry], kind: LanguageKind) 
         names += [f"extra_fields[{index}]" for index in range(len(entry.extra_fields))]
         for name, value in zip(names, fields):
             _check_field(entry, name, value, _FORBIDDEN_IN_FIELD)
+        problem = word_problem(entry.word)
+        if problem is not None:
+            raise ValueError(f"{entry.word!r}: {problem}")
         lines.append("\t".join(fields))
         if entry.note:
             # A note is written on its own line, so a tab in it shifts
@@ -166,8 +171,14 @@ def write_beside(text: str, path: Path) -> Path:
 
 
 def save(deck: Deck, path: Path, *, kind: LanguageKind) -> None:
+    """Write `deck` to `path`, whole or not at all. The file keeps its
+    permissions, and one that is a symbolic link stays one: what it points to
+    is what is written."""
+    path = path.resolve()
     tmp_path = write_beside(write(deck, kind=kind), path)
     try:
+        if path.exists():
+            shutil.copymode(path, tmp_path)
         os.replace(tmp_path, path)
     except BaseException:
         os.unlink(tmp_path)

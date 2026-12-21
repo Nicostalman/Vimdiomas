@@ -21,6 +21,7 @@ from vimdiomas.tui.screens.flashcards import CardFace, FlashcardScreen, Flashcar
 from vimdiomas.tui.screens.landing import LandingMenuScreen
 from vimdiomas.tui.screens.main_menu import MainMenuScreen
 from vimdiomas.tui.screens.panels import Backpanel, Panel
+from vimdiomas.tui.screens.placeholder import PlaceholderScreen
 from vimdiomas.tui.screens.settings import (
     AddLanguageScreen,
     InputMethodLanguagesScreen,
@@ -156,6 +157,35 @@ async def test_a_flashcard_keeps_the_focus_and_q_goes_back(config):
             await pilot.press(key)
             await pilot.pause()
             assert pilot.app.focused is card, key
+
+        await pilot.press("q")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, LandingMenuScreen)
+
+
+async def test_a_long_report_scrolls_with_the_keys_of_a_tree_and_q_goes_back(config):
+    """What a Compile did, say. Nothing in it takes the focus but its panel."""
+    lines = [f"line {number} {'long ' * 30}" for number in range(60)]
+    async with VimdiomasApp(config).run_test(size=(80, 24)) as pilot:
+        await _open(pilot, PlaceholderScreen("\n".join(lines)))
+        panel = pilot.app.screen.query_one(Panel)
+        assert pilot.app.focused is panel
+        # All of it is within reach: no line goes on past the right edge.
+        assert panel.region.right <= 80 and panel.max_scroll_x == 0
+        assert panel.max_scroll_y > 60
+
+        async def _after(*keys):
+            await pilot.press(*keys)
+            await pilot.pause(0.3)  # the scroll is animated
+            return panel.scroll_y
+
+        assert await _after("j") == 1
+        assert await _after("down") == 2
+        assert await _after("k", "up") == 0
+        assert await _after("pagedown") > 10
+        assert await _after("G") == panel.max_scroll_y
+        assert await _after("g", "k", "g") == panel.max_scroll_y - 1
+        assert await _after("g") == 0
 
         await pilot.press("q")
         await pilot.pause()
