@@ -3209,3 +3209,49 @@ async def test_a_category_that_cannot_be_written_is_not_listed(source_tree, monk
         assert _messages(pilot) == [_NOT_SAVED.format("Food.md")]
         assert pilot.app.screen.query_one("#category-name").value == "Fish"
         assert "Fish" not in [n.data.category_name for n in _find_all(tree.root, "category")]
+
+
+# -- A word the file could not hold -----------------------------------------
+
+
+@pytest.mark.parametrize("heading", ["Meat", "Meat [grammar]"])
+@pytest.mark.parametrize("word", ["  ", "## Haus"])
+async def test_a_blank_word_or_one_that_is_a_heading_is_not_saved(tmp_path, heading, word):
+    path = tmp_path / "Food.md"
+    path.write_text(f"# Food\n\n## {heading}\n\nRind\tbeef\n", encoding="utf-8")
+    before = path.read_text(encoding="utf-8")
+    app = _HostApp(tmp_path, language="German", kind=ALPHABETICAL)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "category", category_name="Meat"))
+        await pilot.pause()
+        pilot.app.screen.query_one("#word").value = word
+        pilot.app.screen.query_one("#translation").value = "casa"
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+
+        assert path.read_text(encoding="utf-8") == before
+        # What was typed is still there to correct.
+        assert pilot.app.screen.query_one("#word").value == word
+        told = ["A word can't start with ## and a space."] if word.strip() else []
+        assert [n.message for n in pilot.app._notifications] == told
+
+
+async def test_a_category_added_outside_the_app_is_selected_not_repeated(source_tree):
+    path = source_tree / "Vocabulary" / "NoUncat.md"
+    app = _HostApp(source_tree)
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#entry-tree", EntryTree)
+        _select(tree, _find_one(tree.root, "new_category", file_name="NoUncat.md"))
+        await pilot.pause()
+        path.write_text(path.read_text(encoding="utf-8") + "\n## Fruit\n", encoding="utf-8")
+        edited = path.read_text(encoding="utf-8")
+
+        pilot.app.screen.query_one("#category-name").value = "Fruit"
+        pilot.app.screen.entry._create_entry()
+        await pilot.pause()
+
+        assert path.read_text(encoding="utf-8") == edited
+        assert str(tree.cursor_node.label) == "Fruit"
+        assert pilot.app.screen.entry._active_target.category_name == "Fruit"
+        assert pilot.app.focused.id == "word"

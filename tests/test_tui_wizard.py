@@ -1541,3 +1541,18 @@ async def test_nothing_on_step_one_shows_a_command_or_a_link(installing):
         shown.append(_error_text(pilot))
         for text in shown:
             assert not any(word in text.lower() for word in forbidden), text
+
+
+async def test_tree_location_reports_a_tilde_without_its_slash(monkeypatch):
+    app = WizardApp()
+    async with app.run_test() as pilot:
+        await pilot.pause()
+        await _reach_tree_location(pilot, monkeypatch)
+
+        pilot.app.screen.query_one("#root-field").value = "~Documents/Vim"
+        await pilot.click("#next-button")
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, TreeLocationScreen)
+        error = pilot.app.screen.query_one("#root-error")
+        assert error.display
+        assert "no user Documents" in str(error.render())

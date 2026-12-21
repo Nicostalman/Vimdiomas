@@ -556,10 +556,15 @@ class TreeLocationScreen(_WizardStep):
         # where it was launched. The user typed the path
         # relative to the directory they are standing in now, so resolving it
         # here is what they meant.
-        root = Path(raw).expanduser().resolve()
-        error = validate_tree_root(root)
+        try:
+            root = Path(raw).expanduser().resolve()
+        except RuntimeError:
+            # `~Documents` is the home folder of a user called Documents.
+            error = f"There is no user {Path(raw).parts[0][1:]}. Your own folder is ~/"
+        else:
+            error = validate_tree_root(root)
         if error is not None:
-            error_widget.update(error)
+            error_widget.update(literal(error))
             error_widget.display = True
             return
         error_widget.display = False

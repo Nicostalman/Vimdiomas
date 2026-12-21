@@ -2078,3 +2078,20 @@ async def test_other_screens_keep_their_toasts_bottom_right(source_tree):
         toast = pilot.app.screen.query_one("Toast")
         assert toast.region.x >= 45
         assert toast.region.right >= 98
+
+
+async def test_renaming_a_symbolic_link_keeps_it_a_link(tmp_path):
+    (tmp_path / "elsewhere").mkdir()
+    (tmp_path / "tree").mkdir()
+    real, link = tmp_path / "elsewhere" / "Real.md", tmp_path / "tree" / "Food.md"
+    real.write_text("# Food\n\n字\tzi4\tcharacter\n", encoding="utf-8")
+    link.symlink_to(real)
+    app = _HostApp(tmp_path / "tree")
+    async with app.run_test() as pilot:
+        tree = pilot.app.screen.query_one("#inspect-tree", InspectTree)
+        _select(tree, "Food")
+        await pilot.pause()
+        await _rename(pilot, "New")
+    renamed = tmp_path / "tree" / "New.md"
+    assert renamed.is_symlink()
+    assert real.read_text(encoding="utf-8").startswith("# New\n")

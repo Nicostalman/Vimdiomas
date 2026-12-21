@@ -43,10 +43,11 @@ _SYLLABIC_CONSONANTS = {"n": 0, "m": 0, "ng": 0, "hm": 1, "hng": 1}
 # the precomposed glyph wherever one exists, the combining form otherwise.
 _COMBINING = {"1": "\u0304", "2": "\u0301", "3": "\u030c", "4": "\u0300"}
 
-# CJK Unified Ideographs (common) and Extension A: what counts as hanzi both
+# CJK Unified Ideographs (common), Extension A and 〇, the zero of 二〇二四,
+# which Unicode files under punctuation: what counts as hanzi both
 # for `guess()` (which syllables it emits) and for the grammar renderer's
 # pairing (which characters get one) — one definition for both.
-_HANZI_RANGES = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF))
+_HANZI_RANGES = ((0x4E00, 0x9FFF), (0x3400, 0x4DBF), (0x3007, 0x3007))
 
 
 _HANZI_RUN_RE = re.compile(

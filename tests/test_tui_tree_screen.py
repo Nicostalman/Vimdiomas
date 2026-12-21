@@ -3,6 +3,7 @@ the other. What each mode does on its own is in `test_tui_entry_screen.py`
 (mode 1), `test_tui_inspect_tree.py` (modes 2 and 3) and
 `test_tui_flashcards.py` (mode 4)."""
 
+import asyncio
 import threading
 from pathlib import Path
 
@@ -328,3 +329,112 @@ def test_the_compile_queue_compiles_again_for_a_change_made_meanwhile():
     queue.run(food, _changed_while_compiling)
     queue.run(food, lambda: done.append("new"))
     assert done == ["old", "new"]
+
+
+# -- A rename while a file is being compiled --------------------------------
+
+
+@pytest.fixture
+def held_pandoc(monkeypatch):
+    """pandoc waits for `release`, then does what the real one does: it
+    creates the directory of its output if that isn't there."""
+    started, release = threading.Event(), threading.Event()
+
+    def _run(args, **kwargs):
+        started.set()
+        release.wait(10)
+        output = Path(args[args.index("-o") + 1])
+        output.parent.mkdir(parents=True, exist_ok=True)
+        output.write_bytes(b"%PDF new")
+
+    monkeypatch.setattr("vimdiomas.compile.subprocess.run", _run)
+    yield started, release
+    release.set()
+
+
+async def _rename_to(pilot, name):
+    await _press(pilot, "r")
+    pilot.app.screen.query_one("#dialog-input").value = name
+    await _press(pilot, "enter")
+
+
+async def test_a_directory_renamed_during_a_compile_gets_the_new_pdf(config, vocab, held_pandoc):
+    started, release = held_pandoc
+    (vocab / "Drinks.pdf").write_bytes(b"%PDF old")
+    async with VimdiomasApp(config).run_test() as pilot:
+        screen = await _open(pilot)
+        await _cursor_on(pilot, "Hot")
+        screen.query_one("#word").value = "咖啡"
+        screen.entry._create_entry()
+        assert await asyncio.to_thread(started.wait, 5)
+        await _press(pilot, "escape", "3")
+        await _cursor_on(pilot, "Vocabulary")
+        await _rename_to(pilot, "Words")
+
+        release.set()
+        await pilot.app.workers.wait_for_complete()
+        assert (vocab.parent / "Words" / "Drinks.pdf").read_bytes() == b"%PDF new"
+        assert not vocab.exists()
+
+
+async def test_a_new_file_renamed_during_its_first_compile_gets_a_pdf(config, vocab, held_pandoc):
+    started, release = held_pandoc
+    async with VimdiomasApp(config).run_test() as pilot:
+        await _open(pilot)
+        await _press(pilot, "3")
+        await _cursor_on(pilot, "Drinks")
+        await _press(pilot, "m")
+        pilot.app.screen.query_one("#dialog-input").value = "New"
+        await _press(pilot, "enter")
+        assert await asyncio.to_thread(started.wait, 5)
+        await _cursor_on(pilot, "New")
+        await _rename_to(pilot, "Newer")
+
+        release.set()
+        await pilot.app.workers.wait_for_complete()
+        assert (vocab / "Newer.pdf").exists()
+        assert not (vocab / "New.pdf").exists()
+
+
+def test_the_compile_queue_names_what_is_unfinished_under_a_path():
+    queue, seen = CompileQueue(), []
+    food, drinks, other = Path("Vocab/Food.md"), Path("Vocab/Drinks.md"), Path("Vocab2/Food.md")
+    for path in (food, drinks, other):
+        queue.ask(path)
+    queue.run(food, lambda: seen.extend(queue.unfinished(Path("Vocab"))))
+    assert seen == [drinks, food]
+    assert queue.unfinished(Path("Vocab")) == [drinks]
+
+
+# -- Leaving while the page of mode 2 is being read -------------------------
+
+
+@pytest.mark.parametrize("fails", [False, True])
+@pytest.mark.parametrize("kitty", [False, True])
+async def test_q_while_the_page_is_being_read_goes_back(config, vocab, monkeypatch, kitty, fails):
+    started, release = threading.Event(), threading.Event()
+
+    def _slow_page(*args):
+        started.set()
+        release.wait(10)
+        if fails:
+            raise OSError("no page")
+        return b"png" if kitty else "text"
+
+    inspect = "vimdiomas.tui.screens.inspect"
+    monkeypatch.setattr(f"{inspect}.pdftoppm_available", lambda: True)
+    monkeypatch.setattr(f"{inspect}.supports_kitty_graphics", lambda: kitty)
+    monkeypatch.setattr(f"{inspect}.extract_text", _slow_page)
+    monkeypatch.setattr(f"{inspect}.RasterCache.get_or_rasterise", _slow_page)
+    (vocab / "Drinks.pdf").write_bytes(b"%PDF")
+    async with VimdiomasApp(config).run_test() as pilot:
+        await _open(pilot)
+        await _cursor_on(pilot, "Hot")
+        await _press(pilot, "2")
+        assert await asyncio.to_thread(started.wait, 5)
+        await _press(pilot, "q")
+
+        release.set()
+        await pilot.app.workers.wait_for_complete()
+        await pilot.pause()
+        assert isinstance(pilot.app.screen, MainMenuScreen)

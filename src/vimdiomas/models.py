@@ -107,6 +107,14 @@ def explanation_problem(text: str) -> str | None:
     return None
 
 
+def word_problem(word: str) -> str | None:
+    """Why `word` can't start an entry row, or `None` if it can: the parser
+    would read the whole row as a category heading."""
+    if word.lstrip().startswith("## "):
+        return "A word can't start with ## and a space."
+    return None
+
+
 @dataclass
 class Deck:
     """A file. Its unrecognized lines are kept by where they are: above the

@@ -702,13 +702,20 @@ def test_compile_file_produces_real_pdf_with_hanzi_and_tone_marks(tmp_path):
     assert "niúròu" in text
 
 
-def test_compile_file_passes_cjk_font_to_pandoc(tmp_path, monkeypatch):
+def _record_pandoc(monkeypatch):
+    """The command line of each pandoc run, which writes an empty PDF."""
     calls = []
-    monkeypatch.setattr(
-        compile_module.subprocess,
-        "run",
-        lambda args, **kwargs: calls.append(args),
-    )
+
+    def _run(args, **kwargs):
+        calls.append(args)
+        Path(args[args.index("-o") + 1]).touch()
+
+    monkeypatch.setattr(compile_module.subprocess, "run", _run)
+    return calls
+
+
+def test_compile_file_passes_cjk_font_to_pandoc(tmp_path, monkeypatch):
+    calls = _record_pandoc(monkeypatch)
 
     source_file = tmp_path / "Food.md"
     source_file.write_text("# Food\n\n牛肉\tniu2rou4\tbeef\n", encoding="utf-8")
@@ -1264,10 +1271,7 @@ def test_alphabetical_render_carries_no_unsupported_pinyin():
 
 
 def _argv_of_a_compile(tmp_path, monkeypatch, kind):
-    calls = []
-    monkeypatch.setattr(
-        compile_module.subprocess, "run", lambda args, **kwargs: calls.append(args)
-    )
+    calls = _record_pandoc(monkeypatch)
     source_file = tmp_path / "Essen.md"
     source_file.write_text("# Essen\n\nHaus\thouse\n", encoding="utf-8")
     compile_file(source_file, tmp_path / "Essen.pdf", kind=kind)

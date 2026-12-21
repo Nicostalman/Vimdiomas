@@ -502,3 +502,8 @@ def test_is_not_a_syllable(not_one):
 )
 def test_annotate_hanzi(text, annotated):
     assert annotate_hanzi(text) == annotated
+
+
+def test_the_zero_of_a_year_is_a_hanzi():
+    assert guess("二〇二四年") == "er4ling2er4si4nian2"
+    assert guess_grammar("二〇二四年 + A") == "er4ling2er4si4nian2 + A"

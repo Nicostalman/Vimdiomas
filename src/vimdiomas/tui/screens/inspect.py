@@ -6,7 +6,7 @@ import uuid
 from dataclasses import dataclass, field, replace
 from functools import partial
 from pathlib import Path
-from typing import Callable, Literal
+from typing import Callable, Literal, TypeVar
 
 from rich.text import Text
 
@@ -46,6 +46,7 @@ from vimdiomas.tui.screens.base import (
     file_leaf_label,
     literal,
     path_after_rename,
+    unfinished_autocompiles,
 )
 from vimdiomas.tui.screens.flashcards import FlashcardsMenuScreen, count_text
 from vimdiomas.tui.screens.image import TerminalImage
@@ -53,6 +54,8 @@ from vimdiomas.tui.screens.panels import Panel
 from vimdiomas.writer import write_beside
 
 NodeKind = Literal["dir", "file"]
+
+T = TypeVar("T")
 
 
 def is_taken(target: Path, source: Path) -> bool:
@@ -549,7 +552,7 @@ class InspectView(Horizontal):
             image.show_image(png_bytes, region)
 
     def _apply_if_current(self, generation: int, callback: Callable[[], None]) -> None:
-        if generation == self._preview_generation:
+        if generation == self._preview_generation and self.is_attached:
             callback()
 
     def _preview_content_region(self) -> Region:
@@ -619,44 +622,39 @@ class InspectView(Horizontal):
         self._run_rasterise(generation, pdf_path, width_px, height_px, region)
 
     def _run_extract_text(self, generation: int, pdf_path: Path) -> None:
-        def _worker() -> None:
-            try:
-                text = extract_text(pdf_path)
-            except (subprocess.CalledProcessError, OSError) as exc:
-                self.app.call_from_thread(
-                    self._apply_if_current,
-                    generation,
-                    partial(self._show_preview_message, literal(f"Preview failed: {exc}")),
-                )
-                return
-            self.app.call_from_thread(
-                self._apply_if_current,
-                generation,
-                partial(self._show_preview_message, literal(text)),
-            )
-
-        self.app.run_worker(_worker, thread=True, exclusive=True, group="preview")
+        self._run_preview(
+            generation,
+            lambda: extract_text(pdf_path),
+            lambda text: self._show_preview_message(literal(text)),
+        )
 
     def _run_rasterise(
         self, generation: int, pdf_path: Path, width_px: int, height_px: int, region: Region
     ) -> None:
+        self._run_preview(
+            generation,
+            lambda: self._raster_cache.get_or_rasterise(pdf_path, width_px, height_px),
+            lambda png_bytes: self._show_preview_image(png_bytes, region),
+        )
+
+    def _run_preview(
+        self, generation: int, read: Callable[[], T], show: Callable[[T], None]
+    ) -> None:
+        """`read` the page in a thread, then `show` it, or why it can't be."""
+        # Asked for here: the screen may be closed by the time the page is
+        # read, and a view that is on no screen can't find its app.
+        app = self.app
+
         def _worker() -> None:
             try:
-                png_bytes = self._raster_cache.get_or_rasterise(pdf_path, width_px, height_px)
+                page = read()
             except (subprocess.CalledProcessError, OSError) as exc:
-                self.app.call_from_thread(
-                    self._apply_if_current,
-                    generation,
-                    partial(self._show_preview_message, literal(f"Preview failed: {exc}")),
-                )
-                return
-            self.app.call_from_thread(
-                self._apply_if_current,
-                generation,
-                partial(self._show_preview_image, png_bytes, region),
-            )
+                done = partial(self._show_preview_message, literal(f"Preview failed: {exc}"))
+            else:
+                done = partial(show, page)
+            app.call_from_thread(self._apply_if_current, generation, done)
 
-        self.app.run_worker(_worker, thread=True, exclusive=True, group="preview")
+        app.run_worker(_worker, thread=True, exclusive=True, group="preview")
 
     @on(Tree.NodeSelected)
     def _on_node_selected(self, event: Tree.NodeSelected[NodeData]) -> None:
@@ -833,8 +831,11 @@ class InspectView(Horizontal):
             self.app.notify(f"{new_name} already exists.", severity="error", markup=False)
             return
         old_path = data.path
+        unfinished = unfinished_autocompiles(old_path)
         move(old_path, new_path)
         self._follow_rename(old_path, new_path)
+        for source_path in unfinished:
+            self._compile(new_path / source_path.relative_to(old_path))
 
     def _rename_file(self, data: NodeData, new_name: str) -> None:
         parent = data.path.parent
@@ -846,13 +847,16 @@ class InspectView(Horizontal):
             return
 
         had_pdf = old_pdf.exists()
+        compiles = had_pdf or bool(unfinished_autocompiles(data.path))
 
         # The new title goes into a copy, whole before anything is renamed: a
         # write that fails leaves the file as it was, name and header both.
+        # A symbolic link stays one: the title goes to the file it points to.
         old_path = data.path
+        written = old_path.resolve() if old_path.is_symlink() else new_md
         retitled, unreadable = None, None
         try:
-            retitled = write_beside(_retitle(read_source(old_path), new_name), new_md)
+            retitled = write_beside(_retitle(read_source(old_path), new_name), written)
         except SourceReadError as exc:
             unreadable = exc
         try:
@@ -861,7 +865,7 @@ class InspectView(Horizontal):
             move(old_path, new_md)
             self._follow_rename(old_path, new_md)
             if retitled is not None:
-                os.replace(retitled, new_md)
+                os.replace(retitled, written)
         except OSError:
             if retitled is not None:
                 retitled.unlink(missing_ok=True)
@@ -879,8 +883,8 @@ class InspectView(Horizontal):
             )
             return
 
-        if had_pdf:
-            old_pdf.unlink()
+        if compiles:
+            old_pdf.unlink(missing_ok=True)
             self._compile(new_md)
 
     def _follow_rename(self, old_path: Path, new_path: Path) -> None:

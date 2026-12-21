@@ -369,3 +369,31 @@ def test_directory_already_in_shell_config_true_after_ensure(monkeypatch, tmp_pa
     install.ensure_on_path(bin_dir)
 
     assert install.directory_already_in_shell_config(bin_dir)
+
+
+OH_MY_ZSH_COMMENT = "# export PATH=$HOME/bin:$HOME/.local/bin:/usr/local/bin:$PATH\n"
+
+
+def test_a_commented_out_line_does_not_put_the_directory_on_path(monkeypatch, tmp_path):
+    config_path = _config_file(monkeypatch, tmp_path)
+    config_path.write_text(OH_MY_ZSH_COMMENT)
+    bin_dir = Path.home() / ".local" / "bin"
+    assert not install.directory_already_in_shell_config(bin_dir)
+
+    assert install.ensure_on_path(bin_dir).added
+
+    assert config_path.read_text().startswith(OH_MY_ZSH_COMMENT)
+    assert install.path_export_line(bin_dir) in config_path.read_text().splitlines()
+    assert install.directory_already_in_shell_config(bin_dir)
+
+
+def test_a_shell_config_that_is_not_utf_8_is_appended_to_as_it_is(monkeypatch, tmp_path):
+    config_path = _config_file(monkeypatch, tmp_path)
+    config_path.write_bytes(b"# caf\xe9\n")
+    bin_dir = Path.home() / ".local" / "bin"
+    assert not install.directory_already_in_shell_config(bin_dir)
+
+    assert install.ensure_on_path(bin_dir).added
+
+    assert config_path.read_bytes().startswith(b"# caf\xe9\n")
+    assert install.directory_already_in_shell_config(bin_dir)
