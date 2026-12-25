@@ -198,7 +198,7 @@ def shell_config_path() -> Path:
     """The shell config file to tell the user to edit.
 
     Named from `$SHELL`, falling back to the platform's default login
-    shell's config — `~/.zshrc` on macOS, `~/.bashrc` on Linux.
+    shell's config — `~/.zshrc` on macOS.
     """
     shell = Path(os.environ.get("SHELL", "")).name
     names = {

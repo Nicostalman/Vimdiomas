@@ -70,7 +70,7 @@ def missing_for(checks: list[Check], languages: list[str]) -> list[Check]:
 # What the template loads unconditionally: the name shown and the
 # file `kpsewhich` looks for. `lmodern` is two rows because the style file and
 # the OpenType fonts `fontspec` then uses are separate files; one font stands
-# for the directory. A test keeps this and both platforms' tables in step with
+# for the directory. A test keeps this and the platform's table in step with
 # `xecjk.tex`.
 LATEX_PACKAGES = (
     ("fontspec", "fontspec.sty"),

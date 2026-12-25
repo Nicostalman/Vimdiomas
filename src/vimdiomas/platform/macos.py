@@ -16,8 +16,6 @@ from vimdiomas.platform.sources import InputSource
 # Songti SC — a traditional Song/Ming face.
 CJK_FONT_NAME = "Songti SC"
 CJK_FONT_PATH = "/System/Library/Fonts/Supplemental/Songti.ttc"
-# Bundled with macOS, not something installed from a repo — no url.
-CJK_FONT_URL = ""
 
 DEFAULT_SHELL_CONFIG = ".zshrc"
 """zsh is macOS's default login shell."""

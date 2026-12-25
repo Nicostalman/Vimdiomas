@@ -14,15 +14,11 @@ FORBIDDEN = [
     "brew ",
     # The installs live in the platform layer.
     "tlmgr",
-    "pacman",
     "sudo ",
     "macism",
     "/System/",
     "/Library/",
     "defaults export",
-    "xdg-open",
-    # Found in the M7 container pass: the wizard told a Linux user to open
-    # System Settings, and preselected by macOS's layout-ID prefix.
     "System Settings",
     "com.apple.",
 ]

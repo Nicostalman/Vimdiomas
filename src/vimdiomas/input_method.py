@@ -5,10 +5,8 @@ The wizard (and Settings) ask which sources to use, store them per language in
 stored. Changing them there changes what the app switches to, with no code
 edit.
 
-`vimdiomas.platform.switch_input_source` is a no-op on every platform but
-macOS and Linux, and a no-op (never a crash) whenever the switcher isn't
-installed — `macism` on macOS, a running fcitx5 or ibus on Linux — or the
-input source isn't available.
+`vimdiomas.platform.switch_input_source` is a no-op (never a crash) whenever
+the switcher (`macism`) isn't installed or the input source isn't available.
 """
 
 from collections.abc import Callable

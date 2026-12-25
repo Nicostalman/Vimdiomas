@@ -50,9 +50,9 @@ def test_every_language_but_chinese_is_alphabetical_and_all_are_functional():
 
 
 def _source_ids():
-    from vimdiomas.platform import linux, macos
+    from vimdiomas.platform import macos
 
-    return [*macos.DISPLAY_NAMES, *linux.DISPLAY_NAMES]
+    return list(macos.DISPLAY_NAMES)
 
 
 def test_no_language_hint_matches_another_languages_source():
@@ -75,12 +75,8 @@ def test_every_alphabetical_languages_layout_is_claimed_by_it():
         "com.apple.keylayout.LatinAmerican": "Spanish",
         "com.apple.keylayout.British": "English",
         "com.apple.keylayout.ABC": "English",
-        "keyboard-it": "Italian",
-        "xkb:fr::fra": "French",
-        "keyboard-latam": "Spanish",
-        "xkb:gb:extd:eng": "English",
-        "keyboard-de": "German",
-        "xkb:de::ger": "German",
+        "com.apple.keylayout.German": "German",
+        "com.apple.keylayout.German-DIN-2137": "German",
     }
     for source_id, name in claimed.items():
         owners = [

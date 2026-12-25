@@ -1147,8 +1147,7 @@ def test_compile_autocompile_revert_compile_rebuilds(tmp_path, monkeypatch):
 def test_the_stamp_of_a_chinese_render_is_what_it_was_before_kinds():
     """The digest was computed on `main`, before the kind existed: no existing
     stamp may change, or every file in every tree would rebuild. A kind with
-    the font spelled out stands in for Chinese, so the literal doesn't depend
-    on which platform's font `CHARACTER_PHONETIC` resolves to."""
+    the font spelled out stands in for Chinese."""
     songti = dataclasses.replace(CHARACTER_PHONETIC, cjk_font="Songti SC")
     assert compile_module._stamp_for("md", b"tmpl", songti) == (
         "a62c1578874de66bf195064f6686b7d44b3192ec08c600ee2cbba581a59fe992"

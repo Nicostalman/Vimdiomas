@@ -34,7 +34,7 @@ INPUT_METHOD_PROMPT = "Which keyboard do you type each side with? They may be th
 # enabled source, since a filter that hides a valid choice is worse than an
 # ordering that merely guesses wrong.
 # Where sources are enabled comes from the platform layer —
-# System Settings on macOS, fcitx5's or ibus' settings on Linux.
+# System Settings on macOS.
 NO_SOURCES_MESSAGE = (
     f"No input sources found. Add one in {INPUT_SOURCES_SETTINGS}; "
     "until then, Vimdiomas won't switch input for you."

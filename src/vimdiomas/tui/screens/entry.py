@@ -124,8 +124,6 @@ class WordInput(TextField):
     without relaunching. An unconfigured language switches
     nothing; see `input_method.switch_to`.
 
-    In effect on macOS and Linux only (input_method.py no-ops elsewhere).
-
     Switching the input source itself makes the terminal briefly lose and
     regain OS-level focus (observed with `macism`, which simulates the
     input-switching hotkey rather than calling a silent API) — Textual

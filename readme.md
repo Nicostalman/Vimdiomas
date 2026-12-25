@@ -24,7 +24,7 @@ The keybindings are vim's. See them in Settings › Navigation.
 
 ## Installing
 
-Run these commands, on macOS or Arch Linux:
+Run these commands, on macOS:
 
 ```sh
 # Download

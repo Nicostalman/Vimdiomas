@@ -61,8 +61,7 @@ DETAIL_INDENT = "  "
 
 def _name_width(checks: list[doctor.Check]) -> int:
     """The name column's width: 10, or the longest name when one runs
-    longer — Linux's "Noto Serif CJK SC" and "fcitx5 or ibus" do, while
-    every macOS name fits in 10, so its layout is unchanged."""
+    longer, as "LaTeX packages" does."""
     return max([10, *(len(check.name) for check in checks)])
 
 

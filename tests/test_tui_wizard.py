@@ -194,11 +194,10 @@ def test_checks_text_colors_ok_green_and_failing_red():
 
 
 def test_checks_text_aligns_names_longer_than_ten():
-    """Linux's names run past the old fixed 10-character column."""
     checks = [
         _FakeCheck("pandoc", required=True, ok=True),
-        _FakeCheck("Noto Serif CJK SC", required=True, ok=True),
-        _FakeCheck("fcitx5 or ibus", required=False, ok=False),
+        _FakeCheck("LaTeX packages", required=True, ok=True),
+        _FakeCheck("macism", required=False, ok=False),
     ]
     lines = _checks_text(checks).plain.splitlines()
     columns = {line.index("ok" if check.ok else "missing") for line, check in zip(lines, checks)}
@@ -1349,7 +1348,7 @@ async def test_next_still_blocks_on_a_missing_required_check_without_a_hint(inst
 
 
 async def test_nothing_on_step_one_shows_a_command_or_a_link(installing):
-    forbidden = ("brew", "pacman", "tlmgr", "sudo", "`", "http", "<--")
+    forbidden = ("brew", "tlmgr", "sudo", "`", "http", "<--")
     async with WizardApp().run_test() as pilot:
         await pilot.pause()
         shown = [
