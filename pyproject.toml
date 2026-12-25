@@ -1,6 +1,8 @@
+# Not setuptools: it reuses `build/` from the last install, so an update kept
+# installing files the new version had deleted.
 [build-system]
-requires = ["setuptools>=68"]
-build-backend = "setuptools.build_meta"
+requires = ["hatchling>=1.26"]
+build-backend = "hatchling.build"
 
 [project]
 name = "vimdiomas"
@@ -10,6 +12,7 @@ dependencies = ["pillow>=11", "pypinyin>=0.51", "textual>=0.80"]
 
 [project.optional-dependencies]
 dev = [
+    "hatchling>=1.26",
     "pytest>=8",
     "pypdf>=5",
     "pytest-asyncio>=0.24",
@@ -19,11 +22,8 @@ dev = [
 [project.scripts]
 vimdiomas = "vimdiomas.__main__:main"
 
-[tool.setuptools.packages.find]
-where = ["src"]
-
-[tool.setuptools.package-data]
-vimdiomas = ["templates/*.tex", "tui/*.tcss"]
+[tool.hatch.build.targets.wheel]
+packages = ["src/vimdiomas"]
 
 [tool.pytest.ini_options]
 markers = ["integration: exercises real external tools (pandoc/xelatex), not just Python code"]

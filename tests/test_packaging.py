@@ -1,24 +1,28 @@
-"""Every non-Python file the package needs at runtime is declared as package
-data, so the README's non-editable `pip install .` ships it (once
+"""The README's `pip install .` ships the whole package and nothing else (once
 `tui/app.tcss` was missing, and an installed app crashed on launch — an
 editable install reads the checkout and hides that)."""
 
-import tomllib
 from pathlib import Path
+
+from hatchling.builders.wheel import WheelBuilder
 
 ROOT = Path(__file__).resolve().parent.parent
 PACKAGE = ROOT / "src" / "vimdiomas"
 
 
-def test_every_data_file_is_declared_as_package_data():
-    pyproject = tomllib.loads((ROOT / "pyproject.toml").read_text(encoding="utf-8"))
-    patterns = pyproject["tool"]["setuptools"]["package-data"]["vimdiomas"]
-    declared = {path for pattern in patterns for path in PACKAGE.glob(pattern)}
-
-    data_files = {
-        path
-        for path in PACKAGE.rglob("*")
-        if path.is_file() and path.suffix not in {".py", ".pyc"} and "__pycache__" not in path.parts
+def test_the_wheel_ships_every_file_of_the_package():
+    shipped = {
+        Path(file.path)
+        for file in WheelBuilder(str(ROOT)).recurse_included_files()
     }
 
-    assert data_files - declared == set()
+    files = {
+        path
+        for path in PACKAGE.rglob("*")
+        if path.is_file()
+        and path.suffix != ".pyc"
+        and path.name != ".DS_Store"
+    }
+
+    assert PACKAGE / "tui" / "app.tcss" in shipped
+    assert shipped == files
