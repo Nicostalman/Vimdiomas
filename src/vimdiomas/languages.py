@@ -81,44 +81,25 @@ class Language:
 # In the order the wizard offers them, and Settings' *Add a language* lists
 # them. Adding a language of an existing kind is one entry here.
 #
-# Hints are matched case-insensitively as substrings of a source ID, on both
-# platforms' ID formats, and only ever preselect an option. English avoids a
-# bare `US`, which would match `Russian`; `tests/test_languages.py` asserts no
-# hint of one language matches another's source IDs.
+# Hints are matched case-insensitively as substrings of a source ID, and
+# only ever preselect an option. English avoids a bare `US`, which would match
+# `Russian`; `tests/test_languages.py` asserts no hint of one language matches
+# another's source IDs.
 LANGUAGES = (
     Language(
         "Chinese",
         CHARACTER_PHONETIC,
         input_hints=("SCIM", "TCIM", "Pinyin", "Zhuyin", "Cangjie", "Wubi", "Shuangpin"),
     ),
-    Language("German", ALPHABETICAL, input_hints=("German", "keyboard-de", "xkb:de")),
-    Language("Italian", ALPHABETICAL, input_hints=("Italian", "keyboard-it", "xkb:it")),
-    Language("French", ALPHABETICAL, input_hints=("French", "keyboard-fr", "xkb:fr")),
+    Language("German", ALPHABETICAL, input_hints=("German",)),
+    Language("Italian", ALPHABETICAL, input_hints=("Italian",)),
+    Language("French", ALPHABETICAL, input_hints=("French",)),
     Language(
         "English",
         ALPHABETICAL,
-        input_hints=(
-            "keylayout.US",
-            "keylayout.ABC",
-            "keylayout.British",
-            "keyboard-us",
-            "keyboard-gb",
-            "xkb:us",
-            "xkb:gb",
-        ),
+        input_hints=("keylayout.US", "keylayout.ABC", "keylayout.British"),
     ),
-    Language(
-        "Spanish",
-        ALPHABETICAL,
-        input_hints=(
-            "Spanish",
-            "LatinAmerican",
-            "keyboard-es",
-            "keyboard-latam",
-            "xkb:es",
-            "xkb:latam",
-        ),
-    ),
+    Language("Spanish", ALPHABETICAL, input_hints=("Spanish", "LatinAmerican")),
 )
 
 

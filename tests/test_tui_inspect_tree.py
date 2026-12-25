@@ -1782,7 +1782,7 @@ def test_the_missing_tool_messages_name_no_command():
     assert inspect.MSG_NO_NVIM == "nvim isn't installed, so MD mode can't open files."
     for message in (inspect.MSG_NO_POPPLER, inspect.MSG_NO_NVIM):
         assert "`" not in message
-        assert not any(word in message for word in ("brew", "pacman", "sudo"))
+        assert not any(word in message for word in ("brew", "sudo"))
 
 
 # -- An unreadable source is reported, never fatal ------------

@@ -51,7 +51,7 @@ def _checks_then(monkeypatch, *states):
 
 def _no_command(text):
     assert "`" not in text
-    for word in ("brew", "pacman", "tlmgr", "sudo", "install it with", "http"):
+    for word in ("brew", "tlmgr", "sudo", "install it with", "http"):
         assert word not in text.lower(), word
 
 
@@ -131,13 +131,13 @@ async def test_a_missing_package_manager_refuses_with_its_line(monkeypatch, runs
 
 async def test_a_missing_package_manager_says_them_for_several(monkeypatch, runs):
     monkeypatch.setattr(dependencies.platform, "package_manager_available", lambda: False)
-    monkeypatch.setattr(dependencies.platform, "PACKAGE_MANAGER", "pacman")
+    monkeypatch.setattr(dependencies.platform, "PACKAGE_MANAGER", "Homebrew")
     _checks_then(monkeypatch, [PANDOC, _xecjk(), _font()])
     results = []
     async with _Harness().run_test() as pilot:
         dependencies.ensure_dependencies(pilot.app, ["Chinese"], results.append)
         await pilot.pause()
-    assert results[0].endswith("pacman isn't installed, so Vimdiomas can't install them.")
+    assert results[0].endswith("Homebrew isn't installed, so Vimdiomas can't install them.")
 
 
 async def test_the_offer_names_the_dependency_and_no_command(monkeypatch, runs):

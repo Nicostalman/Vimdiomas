@@ -1,5 +1,4 @@
 import os
-import platform
 from pathlib import Path
 
 import pytest
@@ -233,25 +232,11 @@ def test_shell_config_follows_shell_env(monkeypatch):
     assert install.shell_config_path().name == "config.fish"
 
 
-def test_shell_config_falls_back_to_the_platform_default(monkeypatch):
+def test_shell_config_falls_back_to_zshrc(monkeypatch):
     monkeypatch.delenv("SHELL", raising=False)
+    assert install.shell_config_path().name == ".zshrc"
 
-    assert install.shell_config_path().name == install.DEFAULT_SHELL_CONFIG
-
-
-@pytest.mark.parametrize("default", [".zshrc", ".bashrc"])
-def test_shell_config_fallback_per_platform(monkeypatch, default):
-    """macOS falls back to `.zshrc`, Linux to `.bashrc`."""
     monkeypatch.setenv("SHELL", "/usr/bin/nu")
-    monkeypatch.setattr(install, "DEFAULT_SHELL_CONFIG", default)
-
-    assert install.shell_config_path().name == default
-
-
-@pytest.mark.skipif(platform.system() != "Darwin", reason="macOS parity")
-def test_shell_config_still_falls_back_to_zshrc_on_macos(monkeypatch):
-    monkeypatch.delenv("SHELL", raising=False)
-
     assert install.shell_config_path().name == ".zshrc"
 
 

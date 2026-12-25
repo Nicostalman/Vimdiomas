@@ -1,5 +1,4 @@
 import os
-import platform
 import plistlib
 import subprocess
 from pathlib import Path
@@ -7,16 +6,11 @@ from pathlib import Path
 import pytest
 
 import vimdiomas.platform as platform_layer
-from vimdiomas.platform import InputSource, linux, macos
-
-_SYSTEM = platform.system()
-on_macos = pytest.mark.skipif(_SYSTEM != "Darwin", reason="dispatch on macOS")
-_EXPECTED_MODULE = {"Darwin": macos, "Linux": linux}.get(_SYSTEM)
+from vimdiomas.platform import InputSource, macos
 
 LAYER_NAMES = [
     "CJK_FONT_NAME",
     "CJK_FONT_PATH",
-    "CJK_FONT_URL",
     "DEFAULT_SHELL_CONFIG",
     "INPUT_SOURCES_SETTINGS",
     "PACKAGE_MANAGER",
@@ -34,20 +28,11 @@ LAYER_NAMES = [
 ]
 
 
-def test_dispatches_to_this_machines_module():
-    # vimdiomas.platform should resolve to this OS's own module — macos.py on
-    # a Mac, linux.py on Linux.
+def test_the_layer_offers_the_macos_module():
     for name in LAYER_NAMES:
-        assert getattr(platform_layer, name) is getattr(_EXPECTED_MODULE, name), name
+        assert getattr(platform_layer, name) is getattr(macos, name), name
 
 
-def test_both_modules_offer_the_whole_surface():
-    for module in (macos, linux):
-        for name in LAYER_NAMES:
-            assert hasattr(module, name), f"{module.__name__} lacks {name}"
-
-
-@on_macos
 def test_macos_input_source_advisories_are_unchanged():
     from vimdiomas.tui.screens.input_methods import NO_SOURCES_MESSAGE, ONE_SOURCE_MESSAGE
 
@@ -67,7 +52,6 @@ def test_macos_keyboard_layouts_are_the_keylayout_ids():
     assert not macos.is_keyboard_layout("com.apple.inputmethod.SCIM.ITABC")
 
 
-@on_macos
 def test_macos_font_is_still_songti_sc():
     # Changing it would change every compiled PDF (and invalidate every
     # compile stamp).

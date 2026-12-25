@@ -67,7 +67,7 @@ def test_every_check_carries_the_key_the_platform_installs_it_by():
 
 def test_every_key_is_one_the_platform_knows(monkeypatch):
     # A key `installable` doesn't know could never be installed; the CJK font
-    # is the one a platform may leave to the OS.
+    # is the one that comes with the OS.
     from vimdiomas.platform import installable
 
     for check in doctor.run():
@@ -249,7 +249,7 @@ def testmissing_latex_packages_is_none_without_kpsewhich(monkeypatch):
     assert doctor.missing_latex_packages() is None
 
 
-# --- The table, the template and the platforms agree -------------------------
+# --- The table, the template and the platform agree --------------------------
 
 
 def _unconditional_packages() -> set[str]:
@@ -270,9 +270,7 @@ def test_every_package_the_template_always_loads_has_a_row():
     assert loaded <= rows
 
 
-def test_both_platform_tables_list_the_doctor_tables_names():
-    from vimdiomas.platform import linux, macos
+def test_the_platform_table_lists_the_doctor_tables_names():
+    from vimdiomas.platform import macos
 
-    names = set(LATEX_NAMES)
-    assert set(macos.LATEX_PACKAGES) == names
-    assert set(linux.LATEX_PACKAGES) == names
+    assert set(macos.LATEX_PACKAGES) == set(LATEX_NAMES)

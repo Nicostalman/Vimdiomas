@@ -28,7 +28,7 @@ git rev-parse --verify --quiet "$ref^{commit}" >/dev/null || {
 # Content: one fixed string at a time, so nothing in a pattern is a regex.
 email=$(git config --global user.email)
 user=$(whoami)
-for pattern in "$email" "$HOME" "/Users/$user" "/home/$user"; do
+for pattern in "$email" "$HOME" "/Users/$user"; do
     [ -n "$pattern" ] || continue
     matches=$(git grep -n -I -F -e "$pattern" "$ref" -- ":!$self")
     [ -n "$matches" ] && hit "$matches"
