@@ -52,23 +52,3 @@ Where a test goes:
   not through the TUI. A TUI test is for wiring, and costs about 0.5 s.
 - `test_install.py` covers the link and shell-config states; the wizard's
   tests cover only what the wizard does with them.
-
-## Branches
-
-`main` is the only branch that stays. Every other one goes once its pull
-request is merged:
-
-- Delete it on GitHub as soon as the merge is confirmed:
-  `git push origin --delete <branch>`.
-- Delete it locally too, and any other branch the session made. Pull requests
-  are squashed, so `git branch -d` refuses: check that the branch's tip is the
-  merged pull request's head (`gh pr view <n> --json state,headRefOid`), then
-  use `git branch -D`.
-- A branch checked out in a worktree goes with the worktree: `git worktree
-  remove <path>`, without `--force`, then the branch. A session can't remove
-  its own worktree, so it tells the user to archive the session.
-- Before you open a pull request, look for leftovers of earlier sessions
-  (`git branch -a`, `git worktree list`) and clean them up the same way.
-
-Never delete a branch whose changes are not in `main`, nor a worktree with
-uncommitted files or a session still open in it: name it to the user instead.
